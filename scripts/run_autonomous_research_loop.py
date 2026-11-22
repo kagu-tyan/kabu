@@ -233,11 +233,22 @@ def _model_prices(model: str) -> tuple[float, float]:
 
 def _strategy_fingerprint(strategy: dict) -> str:
     rules = strategy.get("rules", [])
+    generated_features = strategy.get("metadata", {}).get("generated_features", [])
     normalized = []
     for rule in rules:
         conditions = sorted(rule.get("conditions", []), key=lambda item: (item["feature"], item["comparator"], item["value"]))
         normalized.append({"side": rule.get("side"), "conditions": conditions})
-    return json.dumps(sorted(normalized, key=lambda item: item["side"]), sort_keys=True)
+    normalized_features = sorted(
+        [
+            {"name": item.get("name"), "formula": item.get("formula")}
+            for item in generated_features
+        ],
+        key=lambda item: str(item["name"]),
+    )
+    return json.dumps(
+        {"generated_features": normalized_features, "rules": sorted(normalized, key=lambda item: item["side"])},
+        sort_keys=True,
+    )
 
 
 def _load_seen_fingerprints(autonomous_dir: Path) -> set[str]:

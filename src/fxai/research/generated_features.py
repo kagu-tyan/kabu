@@ -25,6 +25,11 @@ ALLOWED_OPS = {
 }
 MAX_WINDOW = 384
 MAX_FEATURES = 5
+MAX_DEPTH = 8
+MAX_NODES = 64
+MIN_RETAINED_ROWS = 50
+MIN_RETAINED_RATE = 0.6
+FORBIDDEN_COLUMNS = {"target", "future_return_pips", "timestamp"}
 
 
 def apply_generated_features(data: pd.DataFrame, feature_specs: list[dict[str, Any]] | None) -> pd.DataFrame:
@@ -33,13 +38,20 @@ def apply_generated_features(data: pd.DataFrame, feature_specs: list[dict[str, A
     if len(feature_specs) > MAX_FEATURES:
         raise ValueError(f"generated_features exceeds max count: {MAX_FEATURES}")
     result = data.copy()
+    original_rows = len(result)
     for spec in feature_specs:
         name = validate_feature_name(str(spec.get("name", "")))
         if name in result.columns:
             raise ValueError(f"generated feature already exists: {name}")
         formula = spec.get("formula")
         result[name] = _eval_formula(formula, result).replace([float("inf"), float("-inf")], pd.NA)
-    return result.dropna().reset_index(drop=True)
+    result = result.dropna().reset_index(drop=True)
+    if original_rows and len(result) < max(MIN_RETAINED_ROWS, int(original_rows * MIN_RETAINED_RATE)):
+        raise ValueError(
+            "generated features shortened the evaluation period too much: "
+            f"{len(result)}/{original_rows} rows retained"
+        )
+    return result
 
 
 def validate_generated_feature_specs(specs: Any, base_columns: list[str]) -> list[dict[str, Any]]:
@@ -58,6 +70,11 @@ def validate_generated_feature_specs(specs: Any, base_columns: list[str]) -> lis
         if name in available:
             raise ValueError(f"generated feature conflicts with existing column: {name}")
         formula = spec.get("formula")
+        stats = _formula_stats(formula)
+        if stats["depth"] > MAX_DEPTH:
+            raise ValueError(f"generated feature formula depth exceeds {MAX_DEPTH}")
+        if stats["nodes"] > MAX_NODES:
+            raise ValueError(f"generated feature formula nodes exceeds {MAX_NODES}")
         _validate_formula(formula, available)
         available.add(name)
         validated.append(
@@ -87,6 +104,8 @@ def _eval_formula(node: Any, data: pd.DataFrame) -> pd.Series:
         return pd.Series(float(node["value"]), index=data.index)
     if op == "column":
         name = str(node["name"])
+        if name in FORBIDDEN_COLUMNS or name.startswith("future_"):
+            raise ValueError(f"forbidden formula column: {name}")
         if name not in data.columns:
             raise ValueError(f"unknown formula column: {name}")
         return data[name].astype(float)
@@ -140,8 +159,11 @@ def _validate_formula(node: Any, available_columns: set[str]) -> None:
             raise ValueError("const value must be numeric")
         return
     if op == "column":
-        if node.get("name") not in available_columns:
-            raise ValueError(f"unknown formula column: {node.get('name')}")
+        name = str(node.get("name"))
+        if name in FORBIDDEN_COLUMNS or name.startswith("future_"):
+            raise ValueError(f"forbidden formula column: {name}")
+        if name not in available_columns:
+            raise ValueError(f"unknown formula column: {name}")
         return
     if op in {"add", "sub", "mul", "div"}:
         _validate_formula(node.get("left"), available_columns)
@@ -168,3 +190,23 @@ def _positive_int(value: Any, name: str) -> int:
 
 def _window(value: Any) -> int:
     return _positive_int(value, "window")
+
+
+def _formula_stats(node: Any, *, depth: int = 1) -> dict[str, int]:
+    if not isinstance(node, dict):
+        raise ValueError("formula node must be an object")
+    op = node.get("op")
+    if op not in ALLOWED_OPS:
+        raise ValueError(f"unsupported formula op: {op}")
+    child_nodes = []
+    if op in {"add", "sub", "mul", "div"}:
+        child_nodes = [node.get("left"), node.get("right")]
+    elif op in {"abs", "neg", "lag", "diff"} or op.startswith("rolling_") or op == "zscore":
+        child_nodes = [node.get("value")]
+    max_depth = depth
+    node_count = 1
+    for child in child_nodes:
+        child_stats = _formula_stats(child, depth=depth + 1)
+        max_depth = max(max_depth, child_stats["depth"])
+        node_count += child_stats["nodes"]
+    return {"depth": max_depth, "nodes": node_count}

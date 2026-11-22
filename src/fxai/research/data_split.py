@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+
+from fxai.config import AUDJPY, PROCESSED_DIR, PROJECT_ROOT
+
+
+@dataclass(frozen=True)
+class DatasetPair:
+    role: str
+    dataset: Path
+    candles: Path
+    start: pd.Timestamp
+    end: pd.Timestamp
+    rows: int
+
+    def to_dict(self) -> dict:
+        return {
+            "role": self.role,
+            "dataset": str(self.dataset),
+            "candles": str(self.candles),
+            "start": self.start.isoformat(),
+            "end": self.end.isoformat(),
+            "rows": self.rows,
+        }
+
+
+@dataclass(frozen=True)
+class ResearchDataSplit:
+    research: list[DatasetPair]
+    selection: DatasetPair
+    final_holdout: DatasetPair
+
+    def prompt_excluded_candles(self) -> list[Path]:
+        return [self.selection.candles, self.final_holdout.candles]
+
+    def to_dict(self) -> dict:
+        return {
+            "research": [pair.to_dict() for pair in self.research],
+            "selection": self.selection.to_dict(),
+            "final_holdout": self.final_holdout.to_dict(),
+        }
+
+
+def build_research_data_split(*, min_dataset_rows: int = 80) -> ResearchDataSplit:
+    pairs = discover_dataset_pairs(min_dataset_rows=min_dataset_rows)
+    final_holdout = pairs[-1] if pairs else None
+    if final_holdout is None:
+        raise ValueError("No dataset pairs are available for a final holdout split.")
+    selection_candidates = [pair for pair in pairs if pair.end < final_holdout.start]
+    if not selection_candidates:
+        raise ValueError("No non-overlapping selection dataset exists before the final holdout.")
+    selection = selection_candidates[-1]
+    research = [pair for pair in pairs if pair.end < selection.start]
+    if not research:
+        raise ValueError("No non-overlapping research dataset exists before the selection dataset.")
+    return ResearchDataSplit(
+        research=[_with_role(pair, "research") for pair in research],
+        selection=_with_role(selection, "selection"),
+        final_holdout=_with_role(final_holdout, "final_holdout"),
+    )
+
+
+def discover_dataset_pairs(*, min_dataset_rows: int = 80) -> list[DatasetPair]:
+    dataset_dir = PROCESSED_DIR / AUDJPY.symbol / "datasets"
+    rows = []
+    for dataset_path in sorted(dataset_dir.glob(f"{AUDJPY.symbol}_M15_*_h8_t5_dataset.parquet")):
+        if "yfinance" in dataset_path.name.lower():
+            continue
+        report_path = dataset_path.with_name(f"{dataset_path.stem}_report.json")
+        if not report_path.exists():
+            continue
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if int(report.get("rows", 0)) < min_dataset_rows:
+            continue
+        candles_path = Path(report["source_data"])
+        if not candles_path.is_absolute():
+            candles_path = PROJECT_ROOT / candles_path
+        if not candles_path.exists():
+            continue
+        candle_times = pd.read_parquet(candles_path, columns=["timestamp"])["timestamp"]
+        rows.append(
+            DatasetPair(
+                role="unassigned",
+                dataset=dataset_path,
+                candles=candles_path,
+                start=pd.to_datetime(candle_times.min(), utc=True),
+                end=pd.to_datetime(candle_times.max(), utc=True),
+                rows=int(report.get("rows", 0)),
+            )
+        )
+    return sorted(rows, key=lambda row: (row.end, row.start, row.rows))
+
+
+def _with_role(pair: DatasetPair, role: str) -> DatasetPair:
+    return DatasetPair(
+        role=role,
+        dataset=pair.dataset,
+        candles=pair.candles,
+        start=pair.start,
+        end=pair.end,
+        rows=pair.rows,
+    )

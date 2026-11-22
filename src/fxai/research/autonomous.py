@@ -26,11 +26,11 @@ def build_research_prompt(
     summary_path: Path,
     detail_path: Path,
     autonomous_dir: Path,
-    validation_candles_path: Path,
+    excluded_candles_paths: list[Path],
     feature_columns: list[str],
 ) -> str:
-    history = _history_summary(summary_path, detail_path, validation_candles_path)
-    autonomous_history = _autonomous_history(autonomous_dir, validation_candles_path)
+    history = _history_summary(summary_path, detail_path, excluded_candles_paths)
+    autonomous_history = _autonomous_history(autonomous_dir)
     return f"""
 Goal:
 - Discover AUD/JPY strategies that can finish positive by calendar month.
@@ -129,20 +129,21 @@ def strategy_from_llm_json(payload: dict[str, Any], feature_columns: list[str]) 
 def save_autonomous_research_record(record: dict[str, Any], output_dir: Path) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    strategy_id = record["strategy"]["strategy_id"]
+    strategy_id = record.get("strategy", {}).get("strategy_id", record.get("data_role", "unknown"))
     path = output_dir / f"{timestamp}_{strategy_id}.json"
     path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 
 
-def _history_summary(summary_path: Path, detail_path: Path, validation_candles_path: Path) -> str:
+def _history_summary(summary_path: Path, detail_path: Path, excluded_candles_paths: list[Path]) -> str:
     if not summary_path.exists() or not detail_path.exists():
         return "No prior comparison report found. Start with a conservative, testable hypothesis."
 
     detail = pd.read_csv(detail_path)
-    validation_name = validation_candles_path.name
+    excluded_names = [path.name for path in excluded_candles_paths]
     if "candles" in detail.columns:
-        detail = detail[~detail["candles"].astype(str).str.contains(re.escape(validation_name), regex=True)]
+        for excluded_name in excluded_names:
+            detail = detail[~detail["candles"].astype(str).str.contains(re.escape(excluded_name), regex=True)]
     if detail.empty:
         return "Prior rows are empty after validation split. Start with a conservative, testable hypothesis."
 
@@ -168,17 +169,16 @@ def _history_summary(summary_path: Path, detail_path: Path, validation_candles_p
     return json.dumps({"top": ranked[:4], "bottom": ranked[-4:]}, ensure_ascii=False, indent=2)
 
 
-def _autonomous_history(autonomous_dir: Path, validation_candles_path: Path) -> str:
+def _autonomous_history(autonomous_dir: Path) -> str:
     if not autonomous_dir.exists():
         return "No previous autonomous attempts found."
     rows = []
-    validation_name = validation_candles_path.name
     for path in sorted(autonomous_dir.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             continue
-        if validation_name not in str(record.get("validation_candles", "")):
+        if record.get("data_role") != "research":
             continue
         strategy = record.get("strategy", {})
         evaluation = record.get("evaluation", {})
@@ -199,7 +199,7 @@ def _autonomous_history(autonomous_dir: Path, validation_candles_path: Path) -> 
         if len(rows) >= 8:
             break
     if not rows:
-        return "No previous autonomous attempts found for this validation window."
+        return "No previous autonomous research attempts found."
     return json.dumps(rows, ensure_ascii=False, indent=2)
 
 

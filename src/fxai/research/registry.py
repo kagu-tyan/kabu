@@ -104,6 +104,90 @@ def built_in_strategies() -> list[StrategySpec]:
             metadata={"source": "seed", "family": "mean_reversion"},
         ),
         StrategySpec(
+            strategy_id="range_reversion_loose_v1",
+            name="Range Reversion Loose V1",
+            hypothesis=(
+                "A slightly wider range-reversion entry may increase trade count while keeping spread and weak-trend filters."
+            ),
+            rules=[
+                SignalRule(
+                    side="BUY",
+                    conditions=[
+                        FeatureCondition("adx_14", "<=", 20),
+                        FeatureCondition("bb_position", "<=", 0.20),
+                        FeatureCondition("rsi_14", "<=", 40),
+                        FeatureCondition("spread_pips", "<=", 1.5),
+                    ],
+                ),
+                SignalRule(
+                    side="SELL",
+                    conditions=[
+                        FeatureCondition("adx_14", "<=", 20),
+                        FeatureCondition("bb_position", ">=", 0.80),
+                        FeatureCondition("rsi_14", ">=", 60),
+                        FeatureCondition("spread_pips", "<=", 1.5),
+                    ],
+                ),
+            ],
+            metadata={"source": "derived_from_range_reversion_v1", "family": "mean_reversion"},
+        ),
+        StrategySpec(
+            strategy_id="range_reversion_strict_v1",
+            name="Range Reversion Strict V1",
+            hypothesis=(
+                "Only the strongest range extremes should be traded, reducing false reversions and drawdown."
+            ),
+            rules=[
+                SignalRule(
+                    side="BUY",
+                    conditions=[
+                        FeatureCondition("adx_14", "<=", 15),
+                        FeatureCondition("bb_position", "<=", 0.08),
+                        FeatureCondition("rsi_14", "<=", 30),
+                        FeatureCondition("spread_pips", "<=", 1.0),
+                    ],
+                ),
+                SignalRule(
+                    side="SELL",
+                    conditions=[
+                        FeatureCondition("adx_14", "<=", 15),
+                        FeatureCondition("bb_position", ">=", 0.92),
+                        FeatureCondition("rsi_14", ">=", 70),
+                        FeatureCondition("spread_pips", "<=", 1.0),
+                    ],
+                ),
+            ],
+            metadata={"source": "derived_from_range_reversion_v1", "family": "mean_reversion"},
+        ),
+        StrategySpec(
+            strategy_id="range_reversion_position_v1",
+            name="Range Reversion Position V1",
+            hypothesis=(
+                "Bollinger extremes are more useful when price is also near the recent 96-bar range boundary."
+            ),
+            rules=[
+                SignalRule(
+                    side="BUY",
+                    conditions=[
+                        FeatureCondition("adx_14", "<=", 20),
+                        FeatureCondition("bb_position", "<=", 0.18),
+                        FeatureCondition("range_position_96", "<=", 0.20),
+                        FeatureCondition("spread_pips", "<=", 1.5),
+                    ],
+                ),
+                SignalRule(
+                    side="SELL",
+                    conditions=[
+                        FeatureCondition("adx_14", "<=", 20),
+                        FeatureCondition("bb_position", ">=", 0.82),
+                        FeatureCondition("range_position_96", ">=", 0.80),
+                        FeatureCondition("spread_pips", "<=", 1.5),
+                    ],
+                ),
+            ],
+            metadata={"source": "derived_from_range_reversion_v1", "family": "mean_reversion"},
+        ),
+        StrategySpec(
             strategy_id="fib_regime_continuation_v1",
             name="Fib Regime Continuation V1",
             hypothesis=(

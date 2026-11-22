@@ -22,6 +22,7 @@ from fxai.research.strategy_spec import FeatureCondition, SignalRule, StrategySp
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Search executable strategy candidates without touching final holdout.")
     parser.add_argument("--max-candidates", type=int, default=250)
+    parser.add_argument("--start-at", type=int, default=1, help="1-based candidate number to start from.")
     parser.add_argument("--units", type=int, default=10_000)
     parser.add_argument("--slippage-pips", type=float, default=0.2)
     parser.add_argument("--monthly-target-yen", type=float, default=0.0)
@@ -46,7 +47,8 @@ def main() -> int:
     rows = []
     interrupted = False
     try:
-        for index, strategy in enumerate(itertools.islice(_candidate_strategies(), args.max_candidates), start=1):
+        candidates = itertools.islice(_candidate_strategies(), args.start_at - 1, args.start_at - 1 + args.max_candidates)
+        for index, strategy in enumerate(candidates, start=args.start_at):
             try:
                 research = _evaluate_pairs(strategy, split.research, output_dir, config)
                 selection = _evaluate_pairs(strategy, [split.selection], output_dir, config)

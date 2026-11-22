@@ -23,6 +23,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--units", type=int, default=10_000)
     parser.add_argument("--monthly-target-yen", type=float, default=0.0)
     parser.add_argument("--max-drawdown-yen", type=float, default=10_000.0)
+    parser.add_argument("--slippage-pips", type=float, default=0.0)
     return parser.parse_args()
 
 
@@ -40,6 +41,7 @@ def main() -> int:
             units=args.units,
             monthly_target_yen=args.monthly_target_yen,
             max_drawdown_yen=args.max_drawdown_yen,
+            slippage_pips=args.slippage_pips,
         ),
     )
     evaluation = record["evaluation"]

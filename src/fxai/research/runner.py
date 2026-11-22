@@ -18,6 +18,7 @@ class ResearchRunConfig:
     units: int = 10_000
     monthly_target_yen: float = 0.0
     max_drawdown_yen: float = 10_000.0
+    slippage_pips: float = 0.0
 
 
 def run_research_strategy(
@@ -38,7 +39,7 @@ def run_research_strategy(
         candles,
         signals,
         AUDJPY,
-        BacktestConfig(initial_cash=config.initial_cash, units=config.units),
+        BacktestConfig(initial_cash=config.initial_cash, units=config.units, slippage_pips=config.slippage_pips),
     )
     evaluation = evaluate_research_result(
         result.trades,
@@ -57,6 +58,7 @@ def run_research_strategy(
             "units": config.units,
             "monthly_target_yen": config.monthly_target_yen,
             "max_drawdown_yen": config.max_drawdown_yen,
+            "slippage_pips": config.slippage_pips,
         },
         "evaluation": evaluation,
         "backtest_metrics": result.metrics,

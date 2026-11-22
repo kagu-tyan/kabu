@@ -28,6 +28,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-drawdown-yen", type=float, default=10_000.0)
     parser.add_argument("--min-dataset-rows", type=int, default=80)
     parser.add_argument("--top", type=int, default=30)
+    parser.add_argument("--progress-every", type=int, default=1, help="Print progress every N candidates. Use 0 to print only the final table.")
     return parser.parse_args()
 
 
@@ -47,11 +48,12 @@ def main() -> int:
             research = _evaluate_pairs(strategy, split.research, output_dir, config)
             selection = _evaluate_pairs(strategy, [split.selection], output_dir, config)
             rows.append(_row(index, strategy, research, selection))
-            print(
-                f"{index:04d} {strategy.strategy_id} "
-                f"research={research['total_pnl']:.0f} selection={selection['total_pnl']:.0f} "
-                f"sel_score={_stability_score(selection):.1f}"
-            )
+            if _should_print_progress(args.progress_every, index):
+                print(
+                    f"{index:04d} {strategy.strategy_id} "
+                    f"research={research['total_pnl']:.0f} selection={selection['total_pnl']:.0f} "
+                    f"sel_score={_stability_score(selection):.1f}"
+                )
         except Exception as exc:
             rows.append(
                 {
@@ -61,7 +63,8 @@ def main() -> int:
                     "error": f"{type(exc).__name__}: {exc}",
                 }
             )
-            print(f"{index:04d} {strategy.strategy_id} ERROR {type(exc).__name__}: {exc}")
+            if _should_print_progress(args.progress_every, index):
+                print(f"{index:04d} {strategy.strategy_id} ERROR {type(exc).__name__}: {exc}")
 
     result = pd.DataFrame(rows)
     if not result.empty and "selection_stability_score" in result.columns:
@@ -339,6 +342,10 @@ def _print_top(result: pd.DataFrame, top: int) -> None:
         "selection_passed",
     ]
     print(result[columns].head(top).to_string(index=False))
+
+
+def _should_print_progress(progress_every: int, index: int) -> bool:
+    return progress_every > 0 and index % progress_every == 0
 
 
 if __name__ == "__main__":

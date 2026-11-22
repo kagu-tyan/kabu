@@ -91,6 +91,10 @@ Hard constraints:
 - Treat repeated failure themes as evidence. If recent attempts failed with mean-reversion plus narrow-spread filters, move to a materially different market hypothesis unless you can explain a genuinely new mechanism.
 - Do not reuse the same generated feature formula from prior autonomous attempts. Create a different formula structure or leave generated_features empty and explain the feature idea.
 - Avoid pure threshold tweaking. The new proposal should change at least one of: market regime concept, generated feature mechanism, entry logic, or risk filter logic.
+- Recent failures have overused mean reversion, narrow spread, return_4 zscore, and simple volatility rolling std. Avoid those as the central idea.
+- Prefer a different research theme such as session/time-of-day behavior, directional persistence, candle-sequence asymmetry, failed breakout/rejection, volatility contraction-to-expansion transition, range boundary migration, or spread shock avoidance.
+- If you use mean reversion again, it must include a genuinely new mechanism beyond spread and simple volatility filters.
+- The generated feature should measure a market behavior, not simply rename an existing technical indicator.
 - Use only the executable feature columns listed above for rule conditions.
 - You may define up to 5 generated_features using the safe formula DSL, then use them in rule conditions.
 - Generated feature names must start with ai_feat_.

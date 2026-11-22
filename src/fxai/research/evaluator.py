@@ -20,7 +20,10 @@ def evaluate_research_result(
     gross_profit = float(wins["pnl"].sum()) if not wins.empty else 0.0
     gross_loss = float(losses["pnl"].sum()) if not losses.empty else 0.0
     profit_factor = gross_profit / abs(gross_loss) if gross_loss < 0 else None
-    passed_profit = monthly_pace >= monthly_target_yen
+    if monthly_target_yen <= 0:
+        passed_profit = len(trades) > 0 and total_pnl > 0
+    else:
+        passed_profit = monthly_pace >= monthly_target_yen
     passed_drawdown = abs(max_drawdown) <= max_drawdown_yen
 
     return {

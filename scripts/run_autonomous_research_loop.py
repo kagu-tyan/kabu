@@ -32,6 +32,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--monthly-target-yen", type=float, default=0.0)
     parser.add_argument("--max-drawdown-yen", type=float, default=10_000.0)
     parser.add_argument("--min-dataset-rows", type=int, default=300)
+    parser.add_argument("--iterations", type=int, default=1, help="Number of autonomous research iterations to run.")
     parser.add_argument(
         "--use-template-proposal",
         action="store_true",
@@ -42,56 +43,62 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    if args.iterations <= 0:
+        raise SystemExit("--iterations must be positive.")
     dataset_path, candles_path = _validation_pair(args)
     feature_columns = feature_columns_from_dataset(dataset_path)
     summary_path = PROCESSED_DIR / AUDJPY.symbol / "reports" / f"{AUDJPY.symbol}_research_strategy_comparison_summary.csv"
     detail_path = PROCESSED_DIR / AUDJPY.symbol / "reports" / f"{AUDJPY.symbol}_research_strategy_comparison_detail.csv"
+    autonomous_dir = PROJECT_ROOT / "research" / "autonomous_runs"
 
-    prompt = build_research_prompt(
-        summary_path=summary_path,
-        detail_path=detail_path,
-        validation_candles_path=candles_path,
-        feature_columns=feature_columns,
-    )
-    proposal = _template_proposal() if args.use_template_proposal else generate_json(_system_prompt(), prompt)
-    strategy = strategy_from_llm_json(proposal, feature_columns)
-    record = run_research_strategy(
-        strategy,
-        dataset_path=dataset_path,
-        candles_path=candles_path,
-        output_dir=PROJECT_ROOT / "research" / "autonomous_runs",
-        config=ResearchRunConfig(
-            units=args.units,
-            monthly_target_yen=args.monthly_target_yen,
-            max_drawdown_yen=args.max_drawdown_yen,
-            slippage_pips=args.slippage_pips,
-        ),
-    )
+    for iteration in range(1, args.iterations + 1):
+        print(f"=== Autonomous iteration {iteration}/{args.iterations} ===")
+        prompt = build_research_prompt(
+            summary_path=summary_path,
+            detail_path=detail_path,
+            autonomous_dir=autonomous_dir,
+            validation_candles_path=candles_path,
+            feature_columns=feature_columns,
+        )
+        proposal = _template_proposal() if args.use_template_proposal else generate_json(_system_prompt(), prompt)
+        strategy = strategy_from_llm_json(proposal, feature_columns)
+        record = run_research_strategy(
+            strategy,
+            dataset_path=dataset_path,
+            candles_path=candles_path,
+            output_dir=autonomous_dir,
+            config=ResearchRunConfig(
+                units=args.units,
+                monthly_target_yen=args.monthly_target_yen,
+                max_drawdown_yen=args.max_drawdown_yen,
+                slippage_pips=args.slippage_pips,
+            ),
+        )
 
-    autonomous_record = {
-        "proposal": proposal,
-        "strategy": strategy.to_dict(),
-        "validation_dataset": str(dataset_path),
-        "validation_candles": str(candles_path),
-        "slippage_pips": args.slippage_pips,
-        "evaluation": record["evaluation"],
-        "backtest_metrics": record["backtest_metrics"],
-        "experiment_record_path": record["record_path"],
-        "note": "Generated strategy was evaluated on the selected validation window only. It is not production-approved.",
-    }
-    saved_path = save_autonomous_research_record(autonomous_record, PROJECT_ROOT / "research" / "autonomous_runs")
+        autonomous_record = {
+            "proposal": proposal,
+            "strategy": strategy.to_dict(),
+            "validation_dataset": str(dataset_path),
+            "validation_candles": str(candles_path),
+            "slippage_pips": args.slippage_pips,
+            "evaluation": record["evaluation"],
+            "backtest_metrics": record["backtest_metrics"],
+            "experiment_record_path": record["record_path"],
+            "note": "Generated strategy was evaluated on the selected validation window only. It is not production-approved.",
+        }
+        saved_path = save_autonomous_research_record(autonomous_record, autonomous_dir)
 
-    print(f"Generated strategy: {strategy.strategy_id} - {strategy.name}")
-    print(f"Hypothesis: {strategy.hypothesis}")
-    print(f"Validation dataset: {dataset_path}")
-    print(f"Validation candles: {candles_path}")
-    print(f"Total PnL: {record['evaluation']['total_pnl']:.0f} JPY")
-    print(f"Monthly pace: {record['evaluation']['monthly_pace']:.0f} JPY")
-    print(f"Max drawdown: {record['evaluation']['max_drawdown']:.0f} JPY")
-    print(f"Trades: {record['evaluation']['trade_count']}")
-    print(f"Win rate: {record['evaluation']['win_rate']:.1f}%")
-    print(f"Verdict: {record['evaluation']['verdict']}")
-    print(f"Saved autonomous record: {saved_path}")
+        print(f"Generated strategy: {strategy.strategy_id} - {strategy.name}")
+        print(f"Hypothesis: {strategy.hypothesis}")
+        print(f"Validation dataset: {dataset_path}")
+        print(f"Validation candles: {candles_path}")
+        print(f"Total PnL: {record['evaluation']['total_pnl']:.0f} JPY")
+        print(f"Monthly pace: {record['evaluation']['monthly_pace']:.0f} JPY")
+        print(f"Max drawdown: {record['evaluation']['max_drawdown']:.0f} JPY")
+        print(f"Trades: {record['evaluation']['trade_count']}")
+        print(f"Win rate: {record['evaluation']['win_rate']:.1f}%")
+        print(f"Verdict: {record['evaluation']['verdict']}")
+        print(f"Saved autonomous record: {saved_path}")
     return 0
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import zlib
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -24,10 +25,12 @@ def build_research_prompt(
     *,
     summary_path: Path,
     detail_path: Path,
+    autonomous_dir: Path,
     validation_candles_path: Path,
     feature_columns: list[str],
 ) -> str:
     history = _history_summary(summary_path, detail_path, validation_candles_path)
+    autonomous_history = _autonomous_history(autonomous_dir, validation_candles_path)
     return f"""
 Goal:
 - Discover AUD/JPY strategies that can finish positive by calendar month.
@@ -36,6 +39,9 @@ Goal:
 
 Current research history, excluding the validation candle file:
 {history}
+
+Previous autonomous LLM attempts:
+{autonomous_history}
 
 Available executable feature columns:
 {", ".join(feature_columns)}
@@ -122,8 +128,9 @@ def strategy_from_llm_json(payload: dict[str, Any], feature_columns: list[str]) 
 
 def save_autonomous_research_record(record: dict[str, Any], output_dir: Path) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     strategy_id = record["strategy"]["strategy_id"]
-    path = output_dir / f"{strategy_id}.json"
+    path = output_dir / f"{timestamp}_{strategy_id}.json"
     path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 
@@ -159,6 +166,41 @@ def _history_summary(summary_path: Path, detail_path: Path, validation_candles_p
         )
     ranked = sorted(grouped, key=lambda item: (item["positive_rate"], item["min_total_pnl"]), reverse=True)
     return json.dumps({"top": ranked[:4], "bottom": ranked[-4:]}, ensure_ascii=False, indent=2)
+
+
+def _autonomous_history(autonomous_dir: Path, validation_candles_path: Path) -> str:
+    if not autonomous_dir.exists():
+        return "No previous autonomous attempts found."
+    rows = []
+    validation_name = validation_candles_path.name
+    for path in sorted(autonomous_dir.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            continue
+        if validation_name not in str(record.get("validation_candles", "")):
+            continue
+        strategy = record.get("strategy", {})
+        evaluation = record.get("evaluation", {})
+        rows.append(
+            {
+                "strategy_id": strategy.get("strategy_id"),
+                "hypothesis": strategy.get("hypothesis"),
+                "total_pnl": evaluation.get("total_pnl"),
+                "monthly_pace": evaluation.get("monthly_pace"),
+                "max_drawdown": evaluation.get("max_drawdown"),
+                "trade_count": evaluation.get("trade_count"),
+                "win_rate": evaluation.get("win_rate"),
+                "verdict": evaluation.get("verdict"),
+                "failure_analysis": strategy.get("metadata", {}).get("failure_analysis"),
+                "research_direction": strategy.get("metadata", {}).get("research_direction"),
+            }
+        )
+        if len(rows) >= 8:
+            break
+    if not rows:
+        return "No previous autonomous attempts found for this validation window."
+    return json.dumps(rows, ensure_ascii=False, indent=2)
 
 
 def _condition_from_payload(payload: Any, allowed_features: set[str]) -> FeatureCondition:

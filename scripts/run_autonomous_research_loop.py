@@ -6,8 +6,6 @@ import sys
 import time
 from pathlib import Path
 
-import pandas as pd
-
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = PROJECT_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
@@ -20,15 +18,21 @@ from fxai.research.autonomous import (
     save_autonomous_research_record,
     strategy_from_llm_json,
 )
-from fxai.research.data_split import DatasetPair, build_research_data_split
-from fxai.research.llm import generate_json
+from fxai.research.data_split import build_manual_research_data_split, build_research_data_split
+from fxai.research.llm import generate_json_with_usage
 from fxai.research.runner import ResearchRunConfig, run_research_strategy
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run one autonomous LLM research iteration.")
-    parser.add_argument("--dataset", help="Validation feature dataset parquet. Defaults to latest suitable h8_t5 dataset.")
-    parser.add_argument("--candles", help="Validation M15 candle parquet. Must match --dataset when provided.")
+    parser.add_argument("--dataset", help="Deprecated. Use --research-dataset/--selection-dataset/--final-dataset.")
+    parser.add_argument("--candles", help="Deprecated. Use --research-candles/--selection-candles/--final-candles.")
+    parser.add_argument("--research-dataset")
+    parser.add_argument("--research-candles")
+    parser.add_argument("--selection-dataset")
+    parser.add_argument("--selection-candles")
+    parser.add_argument("--final-dataset")
+    parser.add_argument("--final-candles")
     parser.add_argument("--slippage-pips", type=float, default=0.2)
     parser.add_argument("--units", type=int, default=10_000)
     parser.add_argument("--monthly-target-yen", type=float, default=0.0)
@@ -62,6 +66,7 @@ def main() -> int:
     started_at = time.monotonic()
     api_calls = 0
     errors = 0
+    cumulative_cost_usd = 0.0
     seen_fingerprints = _load_seen_fingerprints(autonomous_dir)
 
     print("Data split:")
@@ -79,16 +84,30 @@ def main() -> int:
             summary_path=summary_path,
             detail_path=detail_path,
             autonomous_dir=autonomous_dir,
-            excluded_candles_paths=data_split.prompt_excluded_candles(),
+            research_candles_paths=[pair.candles for pair in data_split.research],
             feature_columns=feature_columns,
         )
         estimated_cost = _estimate_prompt_cost(prompt, args.estimated_cost_per_1k_tokens)
-        if estimated_cost > args.max_estimated_cost_usd:
-            print(f"Stopping: estimated single-call cost {estimated_cost:.4f} exceeds cap.")
+        if cumulative_cost_usd + estimated_cost > args.max_estimated_cost_usd:
+            print(
+                "Stopping: estimated cumulative cost "
+                f"{cumulative_cost_usd + estimated_cost:.4f} exceeds cap {args.max_estimated_cost_usd:.4f}."
+            )
             break
         try:
-            proposal = _template_proposal() if args.use_template_proposal else generate_json(_system_prompt(), prompt)
-            api_calls += 0 if args.use_template_proposal else 1
+            usage = {}
+            model = "template"
+            actual_cost = 0.0
+            if args.use_template_proposal:
+                proposal = _template_proposal()
+            else:
+                llm_result = generate_json_with_usage(_system_prompt(), prompt)
+                proposal = llm_result.payload
+                usage = llm_result.usage
+                model = llm_result.model
+                actual_cost = _cost_from_usage(model, usage, fallback_cost=estimated_cost)
+                cumulative_cost_usd += actual_cost
+                api_calls += 1
             strategy = strategy_from_llm_json(proposal, feature_columns)
             fingerprint = _strategy_fingerprint(strategy.to_dict())
             if not args.use_template_proposal and fingerprint in seen_fingerprints:
@@ -133,6 +152,10 @@ def main() -> int:
             "selection_experiment_record_path": selection_record["record_path"],
             "strategy_fingerprint": fingerprint,
             "estimated_prompt_cost_usd": estimated_cost,
+            "llm_model": model,
+            "llm_usage": usage,
+            "llm_actual_or_estimated_cost_usd": actual_cost,
+            "cumulative_cost_usd": cumulative_cost_usd,
             "note": "Generated strategy was evaluated on research and selection windows only. Final holdout is not touched.",
         }
         saved_path = save_autonomous_research_record(autonomous_record, autonomous_dir)
@@ -147,17 +170,26 @@ def main() -> int:
 
 def _data_split(args: argparse.Namespace):
     if args.dataset or args.candles:
-        if not args.dataset or not args.candles:
-            raise SystemExit("--dataset and --candles must be provided together.")
-        pair = DatasetPair(
-            role="research",
-            dataset=Path(args.dataset),
-            candles=Path(args.candles),
-            start=pd.Timestamp.utcnow(),
-            end=pd.Timestamp.utcnow(),
-            rows=0,
+        raise SystemExit("--dataset/--candles are no longer allowed because they can leak validation data. Use explicit 3-way split args.")
+    manual_values = [
+        args.research_dataset,
+        args.research_candles,
+        args.selection_dataset,
+        args.selection_candles,
+        args.final_dataset,
+        args.final_candles,
+    ]
+    if any(manual_values):
+        if not all(manual_values):
+            raise SystemExit("Manual split requires all research/selection/final dataset and candles arguments.")
+        return build_manual_research_data_split(
+            research_dataset=Path(args.research_dataset),
+            research_candles=Path(args.research_candles),
+            selection_dataset=Path(args.selection_dataset),
+            selection_candles=Path(args.selection_candles),
+            final_dataset=Path(args.final_dataset),
+            final_candles=Path(args.final_candles),
         )
-        return type("ManualSplit", (), {"research": [pair], "selection": pair, "final_holdout": pair, "prompt_excluded_candles": lambda self: [], "to_dict": lambda self: {"manual": pair.to_dict()}})()
     return build_research_data_split(min_dataset_rows=args.min_dataset_rows)
 
 
@@ -179,6 +211,24 @@ def _evaluate_pair(args: argparse.Namespace, strategy, pair: DatasetPair, output
 def _estimate_prompt_cost(prompt: str, cost_per_1k_tokens: float) -> float:
     estimated_tokens = len(prompt) / 4 + 1500
     return estimated_tokens / 1000 * cost_per_1k_tokens
+
+
+def _cost_from_usage(model: str, usage: dict, *, fallback_cost: float) -> float:
+    prompt_tokens = usage.get("prompt_tokens")
+    completion_tokens = usage.get("completion_tokens")
+    if not isinstance(prompt_tokens, (int, float)) or not isinstance(completion_tokens, (int, float)):
+        return fallback_cost
+    input_per_1k, output_per_1k = _model_prices(model)
+    return prompt_tokens / 1000 * input_per_1k + completion_tokens / 1000 * output_per_1k
+
+
+def _model_prices(model: str) -> tuple[float, float]:
+    normalized = model.lower()
+    if "gpt-4o-mini" in normalized:
+        return 0.00015, 0.0006
+    if "gpt-4o" in normalized:
+        return 0.0025, 0.01
+    return 0.0006, 0.0006
 
 
 def _strategy_fingerprint(strategy: dict) -> str:

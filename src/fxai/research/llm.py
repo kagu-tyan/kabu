@@ -28,7 +28,22 @@ class LLMConfig:
         )
 
 
+@dataclass(frozen=True)
+class LLMJsonResult:
+    payload: dict[str, Any]
+    model: str
+    usage: dict[str, Any]
+
+
 def generate_json(system_prompt: str, user_prompt: str, config: LLMConfig | None = None) -> dict[str, Any]:
+    return generate_json_with_usage(system_prompt, user_prompt, config).payload
+
+
+def generate_json_with_usage(
+    system_prompt: str,
+    user_prompt: str,
+    config: LLMConfig | None = None,
+) -> LLMJsonResult:
     config = config or LLMConfig.from_env()
     response = requests.post(
         f"{config.base_url}/chat/completions",
@@ -50,4 +65,8 @@ def generate_json(system_prompt: str, user_prompt: str, config: LLMConfig | None
     response.raise_for_status()
     payload = response.json()
     content = payload["choices"][0]["message"]["content"]
-    return json.loads(content)
+    return LLMJsonResult(
+        payload=json.loads(content),
+        model=str(payload.get("model", config.model)),
+        usage=payload.get("usage", {}),
+    )

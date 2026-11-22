@@ -58,11 +58,39 @@ def build_research_data_split(*, min_dataset_rows: int = 80) -> ResearchDataSpli
     research = [pair for pair in pairs if pair.end < selection.start]
     if not research:
         raise ValueError("No non-overlapping research dataset exists before the selection dataset.")
-    return ResearchDataSplit(
+    split = ResearchDataSplit(
         research=[_with_role(pair, "research") for pair in research],
         selection=_with_role(selection, "selection"),
         final_holdout=_with_role(final_holdout, "final_holdout"),
     )
+    validate_non_overlapping_split(split)
+    return split
+
+
+def build_manual_research_data_split(
+    *,
+    research_dataset: Path,
+    research_candles: Path,
+    selection_dataset: Path,
+    selection_candles: Path,
+    final_dataset: Path,
+    final_candles: Path,
+) -> ResearchDataSplit:
+    split = ResearchDataSplit(
+        research=[_pair_from_paths("research", research_dataset, research_candles)],
+        selection=_pair_from_paths("selection", selection_dataset, selection_candles),
+        final_holdout=_pair_from_paths("final_holdout", final_dataset, final_candles),
+    )
+    validate_non_overlapping_split(split)
+    return split
+
+
+def validate_non_overlapping_split(split: ResearchDataSplit) -> None:
+    latest_research_end = max(pair.end for pair in split.research)
+    if latest_research_end >= split.selection.start:
+        raise ValueError("Research data must end before selection data starts.")
+    if split.selection.end >= split.final_holdout.start:
+        raise ValueError("Selection data must end before final holdout starts.")
 
 
 def discover_dataset_pairs(*, min_dataset_rows: int = 80) -> list[DatasetPair]:
@@ -94,6 +122,23 @@ def discover_dataset_pairs(*, min_dataset_rows: int = 80) -> list[DatasetPair]:
             )
         )
     return sorted(rows, key=lambda row: (row.end, row.start, row.rows))
+
+
+def _pair_from_paths(role: str, dataset: Path, candles: Path) -> DatasetPair:
+    if not dataset.exists():
+        raise ValueError(f"Dataset does not exist: {dataset}")
+    if not candles.exists():
+        raise ValueError(f"Candles file does not exist: {candles}")
+    candle_times = pd.read_parquet(candles, columns=["timestamp"])["timestamp"]
+    dataset_rows = len(pd.read_parquet(dataset, columns=["timestamp"]))
+    return DatasetPair(
+        role=role,
+        dataset=dataset,
+        candles=candles,
+        start=pd.to_datetime(candle_times.min(), utc=True),
+        end=pd.to_datetime(candle_times.max(), utc=True),
+        rows=dataset_rows,
+    )
 
 
 def _with_role(pair: DatasetPair, role: str) -> DatasetPair:

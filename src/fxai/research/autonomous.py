@@ -26,10 +26,10 @@ def build_research_prompt(
     summary_path: Path,
     detail_path: Path,
     autonomous_dir: Path,
-    excluded_candles_paths: list[Path],
+    research_candles_paths: list[Path],
     feature_columns: list[str],
 ) -> str:
-    history = _history_summary(summary_path, detail_path, excluded_candles_paths)
+    history = _history_summary(summary_path, detail_path, research_candles_paths)
     autonomous_history = _autonomous_history(autonomous_dir)
     return f"""
 Goal:
@@ -135,15 +135,17 @@ def save_autonomous_research_record(record: dict[str, Any], output_dir: Path) ->
     return path
 
 
-def _history_summary(summary_path: Path, detail_path: Path, excluded_candles_paths: list[Path]) -> str:
+def _history_summary(summary_path: Path, detail_path: Path, research_candles_paths: list[Path]) -> str:
     if not summary_path.exists() or not detail_path.exists():
         return "No prior comparison report found. Start with a conservative, testable hypothesis."
 
     detail = pd.read_csv(detail_path)
-    excluded_names = [path.name for path in excluded_candles_paths]
+    research_names = [path.name for path in research_candles_paths]
     if "candles" in detail.columns:
-        for excluded_name in excluded_names:
-            detail = detail[~detail["candles"].astype(str).str.contains(re.escape(excluded_name), regex=True)]
+        mask = pd.Series(False, index=detail.index)
+        for research_name in research_names:
+            mask |= detail["candles"].astype(str).str.contains(re.escape(research_name), regex=True)
+        detail = detail[mask]
     if detail.empty:
         return "Prior rows are empty after validation split. Start with a conservative, testable hypothesis."
 

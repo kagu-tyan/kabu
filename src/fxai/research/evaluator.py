@@ -29,6 +29,7 @@ def evaluate_research_result(
     passed_calendar_months = bool(monthly["all_months_above_threshold"])
     passed_drawdown = abs(max_drawdown) <= max_drawdown_yen
 
+    passed = bool(passed_profit and passed_drawdown and passed_calendar_months)
     return {
         "period_months": float(period_months),
         "total_pnl": total_pnl,
@@ -48,8 +49,12 @@ def evaluate_research_result(
         "passed_calendar_months": passed_calendar_months,
         "passed_profit": bool(passed_profit),
         "passed_drawdown": bool(passed_drawdown),
-        "passed": bool(passed_profit and passed_drawdown),
-        "verdict": _verdict(passed_profit, passed_drawdown),
+        "passed": passed,
+        "verdict": _verdict(passed_profit, passed_drawdown, passed_calendar_months),
+        "monthly_pnl_policy": (
+            "Realized PnL is assigned to the trade exit month. Open unrealized PnL is not counted in monthly PnL. "
+            "Months with no closed trades are counted as 0 JPY and fail the positive-month condition."
+        ),
     }
 
 
@@ -123,11 +128,14 @@ def _max_consecutive_true(values: list[bool]) -> int:
     return max_count
 
 
-def _verdict(passed_profit: bool, passed_drawdown: bool) -> str:
-    if passed_profit and passed_drawdown:
-        return "PASS"
-    if not passed_profit and not passed_drawdown:
-        return "FAIL_PROFIT_AND_DRAWDOWN"
+def _verdict(passed_profit: bool, passed_drawdown: bool, passed_calendar_months: bool) -> str:
+    failed = []
     if not passed_profit:
-        return "FAIL_PROFIT"
-    return "FAIL_DRAWDOWN"
+        failed.append("PROFIT")
+    if not passed_drawdown:
+        failed.append("DRAWDOWN")
+    if not passed_calendar_months:
+        failed.append("CALENDAR_MONTHS")
+    if not failed:
+        return "PASS"
+    return "FAIL_" + "_AND_".join(failed)

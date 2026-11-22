@@ -41,7 +41,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--iterations", type=int, default=1, help="Number of autonomous research iterations to run.")
     parser.add_argument("--max-api-calls", type=int, default=5)
     parser.add_argument("--max-runtime-seconds", type=int, default=900)
-    parser.add_argument("--max-errors", type=int, default=2)
+    parser.add_argument("--max-errors", type=int, default=5)
     parser.add_argument("--max-estimated-cost-usd", type=float, default=0.25)
     parser.add_argument("--estimated-cost-per-1k-tokens", type=float, default=0.0006)
     parser.add_argument(
@@ -80,6 +80,11 @@ def main() -> int:
             print("Stopping: max API call count reached.")
             break
         print(f"=== Autonomous iteration {iteration}/{args.iterations} ===")
+        proposal = None
+        usage = {}
+        model = "unknown"
+        actual_cost = 0.0
+        estimated_cost = 0.0
         prompt = build_research_prompt(
             summary_path=summary_path,
             detail_path=detail_path,
@@ -95,9 +100,7 @@ def main() -> int:
             )
             break
         try:
-            usage = {}
             model = "template"
-            actual_cost = 0.0
             if args.use_template_proposal:
                 proposal = _template_proposal()
             else:
@@ -121,6 +124,10 @@ def main() -> int:
                 {
                     "data_role": "research_error",
                     "data_split": data_split.to_dict(),
+                    "proposal": proposal,
+                    "llm_model": model,
+                    "llm_usage": usage,
+                    "llm_actual_or_estimated_cost_usd": actual_cost,
                     "error": f"{type(exc).__name__}: {exc}",
                     "iteration": iteration,
                     "note": "Autonomous iteration failed before a complete research/selection evaluation.",

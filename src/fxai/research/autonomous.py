@@ -93,6 +93,8 @@ Hard constraints:
 - Generated feature names must start with ai_feat_.
 - Formula ops allowed: const, column, add, sub, mul, div, abs, neg, lag, diff, rolling_mean, rolling_std, rolling_min, rolling_max, zscore.
 - Formula windows/periods must be positive and <= 384. Negative lag or future references are forbidden.
+- formula must be a nested JSON object. Do not write formulas as strings, prose, algebra text, or Python code.
+- If you cannot express a new feature with the DSL, put it in feature_ideas and leave generated_features empty.
 - Do not use timestamp, target, future_return_pips, or future information.
 - Use at most 2 BUY/SELL rules total.
 - Use 2 to 6 conditions per rule.

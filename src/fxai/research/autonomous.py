@@ -1,0 +1,188 @@
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from fxai.research.strategy_spec import FeatureCondition, SignalRule, StrategySpec
+
+
+ALLOWED_COMPARATORS: set[str] = {">", ">=", "<", "<=", "==", "!="}
+RESERVED_COLUMNS = {"timestamp", "future_return_pips", "target"}
+
+
+def feature_columns_from_dataset(dataset_path: Path) -> list[str]:
+    dataset = pd.read_parquet(dataset_path)
+    return [column for column in dataset.columns if column not in RESERVED_COLUMNS]
+
+
+def build_research_prompt(
+    *,
+    summary_path: Path,
+    detail_path: Path,
+    validation_candles_path: Path,
+    feature_columns: list[str],
+) -> str:
+    history = _history_summary(summary_path, detail_path, validation_candles_path)
+    return f"""
+Goal:
+- Discover AUD/JPY strategies that can finish positive by calendar month.
+- Do not report untested strategies as successful.
+- Individual losing trades are acceptable, but monthly PnL, drawdown, cost robustness, and overfit risk matter.
+
+Current research history, excluding the validation candle file:
+{history}
+
+Available executable feature columns:
+{", ".join(feature_columns)}
+
+Output exactly one JSON object with this shape:
+{{
+  "strategy_id": "ai_short_snake_case_id",
+  "name": "Human readable name",
+  "hypothesis": "Market behavior hypothesis, not just indicator names.",
+  "failure_analysis": "What prior failures suggest and how this hypothesis responds.",
+  "research_direction": "Why this is the next research step.",
+  "feature_ideas": ["Ideas for future generated features, if needed"],
+  "rules": [
+    {{
+      "side": "BUY",
+      "conditions": [
+        {{"feature": "spread_pips", "comparator": "<=", "value": 1.0}}
+      ]
+    }},
+    {{
+      "side": "SELL",
+      "conditions": [
+        {{"feature": "spread_pips", "comparator": "<=", "value": 1.0}}
+      ]
+    }}
+  ],
+  "metadata": {{
+    "family": "mean_reversion | breakout | regime_switch | other",
+    "novelty": "What is new compared with the current strategies"
+  }}
+}}
+
+Hard constraints:
+- Use only the executable feature columns listed above for rule conditions.
+- Do not use timestamp, target, future_return_pips, or future information.
+- Use at most 2 BUY/SELL rules total.
+- Use 2 to 6 conditions per rule.
+- Always include a spread_pips filter.
+- Prefer robust hypotheses over overfit numeric tweaks.
+- You may propose new feature ideas in feature_ideas, but rules must remain executable with existing features.
+""".strip()
+
+
+def strategy_from_llm_json(payload: dict[str, Any], feature_columns: list[str]) -> StrategySpec:
+    allowed_features = set(feature_columns)
+    strategy_id = _validate_strategy_id(str(payload.get("strategy_id", "")))
+    name = _required_string(payload, "name", max_length=120)
+    hypothesis = _required_string(payload, "hypothesis", max_length=1200)
+    rules_payload = payload.get("rules")
+    if not isinstance(rules_payload, list) or not 1 <= len(rules_payload) <= 2:
+        raise ValueError("rules must contain 1 or 2 BUY/SELL rules")
+
+    rules = []
+    for rule_payload in rules_payload:
+        if not isinstance(rule_payload, dict):
+            raise ValueError("each rule must be an object")
+        side = str(rule_payload.get("side", "")).upper()
+        if side not in {"BUY", "SELL"}:
+            raise ValueError(f"unsupported side: {side}")
+        conditions_payload = rule_payload.get("conditions")
+        if not isinstance(conditions_payload, list) or not 2 <= len(conditions_payload) <= 6:
+            raise ValueError("each rule must contain 2 to 6 conditions")
+        conditions = [_condition_from_payload(item, allowed_features) for item in conditions_payload]
+        if not any(condition.feature == "spread_pips" for condition in conditions):
+            raise ValueError("each rule must include a spread_pips condition")
+        rules.append(SignalRule(side=side, conditions=conditions))
+
+    metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+    metadata = {
+        **metadata,
+        "source": "llm_autonomous_research",
+        "failure_analysis": str(payload.get("failure_analysis", "")),
+        "research_direction": str(payload.get("research_direction", "")),
+        "feature_ideas": payload.get("feature_ideas", []),
+    }
+    return StrategySpec(
+        strategy_id=strategy_id,
+        name=name,
+        hypothesis=hypothesis,
+        rules=rules,
+        metadata=metadata,
+    )
+
+
+def save_autonomous_research_record(record: dict[str, Any], output_dir: Path) -> Path:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    strategy_id = record["strategy"]["strategy_id"]
+    path = output_dir / f"{strategy_id}.json"
+    path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
+
+
+def _history_summary(summary_path: Path, detail_path: Path, validation_candles_path: Path) -> str:
+    if not summary_path.exists() or not detail_path.exists():
+        return "No prior comparison report found. Start with a conservative, testable hypothesis."
+
+    detail = pd.read_csv(detail_path)
+    validation_name = validation_candles_path.name
+    if "candles" in detail.columns:
+        detail = detail[~detail["candles"].astype(str).str.contains(re.escape(validation_name), regex=True)]
+    if detail.empty:
+        return "Prior rows are empty after validation split. Start with a conservative, testable hypothesis."
+
+    grouped = []
+    for strategy_id, group in detail.groupby("strategy_id", sort=False):
+        valid = group[group["verdict"] != "ERROR"]
+        if valid.empty:
+            continue
+        grouped.append(
+            {
+                "strategy_id": strategy_id,
+                "positive_rate": float((valid["total_pnl"] > 0).mean() * 100),
+                "total_pnl_sum": float(valid["total_pnl"].sum()),
+                "min_total_pnl": float(valid["total_pnl"].min()),
+                "worst_drawdown": float(valid["max_drawdown"].min()),
+                "trade_count_sum": int(valid["trade_count"].sum()),
+                "median_profit_factor": float(valid["profit_factor"].dropna().median())
+                if valid["profit_factor"].notna().any()
+                else None,
+            }
+        )
+    ranked = sorted(grouped, key=lambda item: (item["positive_rate"], item["min_total_pnl"]), reverse=True)
+    return json.dumps({"top": ranked[:4], "bottom": ranked[-4:]}, ensure_ascii=False, indent=2)
+
+
+def _condition_from_payload(payload: Any, allowed_features: set[str]) -> FeatureCondition:
+    if not isinstance(payload, dict):
+        raise ValueError("condition must be an object")
+    feature = str(payload.get("feature", ""))
+    if feature not in allowed_features:
+        raise ValueError(f"unsupported feature: {feature}")
+    comparator = str(payload.get("comparator", ""))
+    if comparator not in ALLOWED_COMPARATORS:
+        raise ValueError(f"unsupported comparator: {comparator}")
+    value = payload.get("value")
+    if not isinstance(value, (int, float)):
+        raise ValueError(f"condition value must be numeric for feature: {feature}")
+    return FeatureCondition(feature=feature, comparator=comparator, value=float(value))  # type: ignore[arg-type]
+
+
+def _validate_strategy_id(value: str) -> str:
+    if not re.fullmatch(r"ai_[a-z0-9_]{4,64}", value):
+        raise ValueError("strategy_id must match ai_[a-z0-9_]{4,64}")
+    return value
+
+
+def _required_string(payload: dict[str, Any], key: str, *, max_length: int) -> str:
+    value = payload.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{key} must be a non-empty string")
+    return value.strip()[:max_length]

@@ -68,6 +68,7 @@ def main() -> int:
     errors = 0
     cumulative_cost_usd = 0.0
     seen_fingerprints = _load_seen_fingerprints(autonomous_dir)
+    seen_feature_formulas = _load_seen_feature_formulas(autonomous_dir)
 
     print("Data split:")
     print(json.dumps(data_split.to_dict(), ensure_ascii=False, indent=2))
@@ -113,9 +114,13 @@ def main() -> int:
                 api_calls += 1
             strategy = strategy_from_llm_json(proposal, feature_columns)
             fingerprint = _strategy_fingerprint(strategy.to_dict())
+            feature_formulas = _generated_feature_formula_fingerprints(strategy.to_dict())
             if not args.use_template_proposal and fingerprint in seen_fingerprints:
                 raise ValueError("Duplicate or near-duplicate strategy conditions detected.")
+            if not args.use_template_proposal and feature_formulas and feature_formulas.issubset(seen_feature_formulas):
+                raise ValueError("Generated feature formula was already tested in prior autonomous research.")
             seen_fingerprints.add(fingerprint)
+            seen_feature_formulas.update(feature_formulas)
             research_record = _evaluate_pair(args, strategy, research_pair, autonomous_dir)
             selection_record = _evaluate_pair(args, strategy, selection_pair, autonomous_dir)
         except Exception as exc:
@@ -256,6 +261,34 @@ def _strategy_fingerprint(strategy: dict) -> str:
         {"generated_features": normalized_features, "rules": sorted(normalized, key=lambda item: item["side"])},
         sort_keys=True,
     )
+
+
+def _generated_feature_formula_fingerprints(strategy: dict) -> set[str]:
+    generated_features = strategy.get("metadata", {}).get("generated_features", [])
+    fingerprints = set()
+    for item in generated_features:
+        formula = item.get("formula")
+        if formula:
+            fingerprints.add(json.dumps(formula, sort_keys=True))
+    return fingerprints
+
+
+def _load_seen_feature_formulas(autonomous_dir: Path) -> set[str]:
+    formulas = set()
+    if not autonomous_dir.exists():
+        return formulas
+    for path in autonomous_dir.glob("*.json"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            continue
+        strategy = record.get("strategy") or record.get("proposal") or {}
+        formulas.update(_generated_feature_formula_fingerprints({"metadata": strategy.get("metadata", {}), **strategy}))
+        for item in strategy.get("generated_features", []):
+            formula = item.get("formula")
+            if formula:
+                formulas.add(json.dumps(formula, sort_keys=True))
+    return formulas
 
 
 def _load_seen_fingerprints(autonomous_dir: Path) -> set[str]:

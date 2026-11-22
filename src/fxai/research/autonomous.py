@@ -88,6 +88,9 @@ Output exactly one JSON object with this shape:
 }}
 
 Hard constraints:
+- Treat repeated failure themes as evidence. If recent attempts failed with mean-reversion plus narrow-spread filters, move to a materially different market hypothesis unless you can explain a genuinely new mechanism.
+- Do not reuse the same generated feature formula from prior autonomous attempts. Create a different formula structure or leave generated_features empty and explain the feature idea.
+- Avoid pure threshold tweaking. The new proposal should change at least one of: market regime concept, generated feature mechanism, entry logic, or risk filter logic.
 - Use only the executable feature columns listed above for rule conditions.
 - You may define up to 5 generated_features using the safe formula DSL, then use them in rule conditions.
 - Generated feature names must start with ai_feat_.

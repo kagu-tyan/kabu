@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -80,7 +81,7 @@ Hard constraints:
 
 def strategy_from_llm_json(payload: dict[str, Any], feature_columns: list[str]) -> StrategySpec:
     allowed_features = set(feature_columns)
-    strategy_id = _validate_strategy_id(str(payload.get("strategy_id", "")))
+    strategy_id = _normalize_strategy_id(str(payload.get("strategy_id", "")))
     name = _required_string(payload, "name", max_length=120)
     hypothesis = _required_string(payload, "hypothesis", max_length=1200)
     rules_payload = payload.get("rules")
@@ -175,10 +176,15 @@ def _condition_from_payload(payload: Any, allowed_features: set[str]) -> Feature
     return FeatureCondition(feature=feature, comparator=comparator, value=float(value))  # type: ignore[arg-type]
 
 
-def _validate_strategy_id(value: str) -> str:
-    if not re.fullmatch(r"ai_[a-z0-9_]{4,64}", value):
-        raise ValueError("strategy_id must match ai_[a-z0-9_]{4,64}")
-    return value
+def _normalize_strategy_id(value: str) -> str:
+    normalized = re.sub(r"[^a-z0-9_]+", "_", value.lower()).strip("_")
+    if not normalized.startswith("ai_"):
+        normalized = f"ai_{normalized}"
+    normalized = re.sub(r"_+", "_", normalized)[:67].strip("_")
+    if re.fullmatch(r"ai_[a-z0-9_]{4,64}", normalized):
+        return normalized
+    suffix = zlib.crc32(value.encode("utf-8")) & 0xFFFFFFFF
+    return f"ai_generated_{suffix:08x}"
 
 
 def _required_string(payload: dict[str, Any], key: str, *, max_length: int) -> str:

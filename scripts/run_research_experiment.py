@@ -21,7 +21,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dataset", help="Feature dataset parquet.")
     parser.add_argument("--candles", help="M15 candle parquet.")
     parser.add_argument("--units", type=int, default=10_000)
-    parser.add_argument("--monthly-target-yen", type=float, default=5_000.0)
+    parser.add_argument("--monthly-target-yen", type=float, default=0.0)
     parser.add_argument("--max-drawdown-yen", type=float, default=10_000.0)
     return parser.parse_args()
 

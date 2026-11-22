@@ -16,7 +16,7 @@ from fxai.research.strategy_spec import StrategySpec
 class ResearchRunConfig:
     initial_cash: float = 100_000.0
     units: int = 10_000
-    monthly_target_yen: float = 5_000.0
+    monthly_target_yen: float = 0.0
     max_drawdown_yen: float = 10_000.0
 
 

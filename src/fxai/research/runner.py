@@ -8,6 +8,7 @@ import pandas as pd
 from fxai.backtest.engine import BacktestConfig, run_backtest
 from fxai.config import AUDJPY
 from fxai.research.evaluator import evaluate_research_result
+from fxai.research.generated_features import apply_generated_features
 from fxai.research.memory import save_experiment_record
 from fxai.research.strategy_spec import StrategySpec
 
@@ -32,6 +33,7 @@ def run_research_strategy(
     config = config or ResearchRunConfig()
     features = pd.read_parquet(dataset_path).sort_values("timestamp").reset_index(drop=True)
     candles = pd.read_parquet(candles_path).sort_values("timestamp").reset_index(drop=True)
+    features = apply_generated_features(features, strategy.metadata.get("generated_features"))
     signals_df = strategy.generate_signals(features)
     signals = _signals_to_candle_index(candles, signals_df)
 

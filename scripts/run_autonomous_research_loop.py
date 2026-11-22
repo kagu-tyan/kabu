@@ -282,6 +282,22 @@ def _template_proposal() -> dict:
         "failure_analysis": "This is a smoke-test proposal for plumbing only, not LLM research evidence.",
         "research_direction": "Validate that generated JSON can become a StrategySpec and run through the backtester.",
         "feature_ideas": ["future generated feature: recent failed-breakout count"],
+        "generated_features": [
+            {
+                "name": "ai_feat_volatility_impulse_z",
+                "description": "Z-score of the one-bar change in short-term volatility.",
+                "rationale": "Avoids mean-reversion entries when volatility is making an abnormal impulse.",
+                "formula": {
+                    "op": "zscore",
+                    "window": 20,
+                    "value": {
+                        "op": "diff",
+                        "periods": 1,
+                        "value": {"op": "column", "name": "volatility_20_pips"},
+                    },
+                },
+            }
+        ],
         "rules": [
             {
                 "side": "BUY",
@@ -290,6 +306,7 @@ def _template_proposal() -> dict:
                     {"feature": "bb_position", "comparator": "<=", "value": 0.16},
                     {"feature": "rsi_14", "comparator": "<=", "value": 39},
                     {"feature": "volatility_20_pips", "comparator": ">=", "value": 2.0},
+                    {"feature": "ai_feat_volatility_impulse_z", "comparator": "<=", "value": 1.5},
                     {"feature": "spread_pips", "comparator": "<=", "value": 1.0},
                 ],
             },
@@ -300,6 +317,7 @@ def _template_proposal() -> dict:
                     {"feature": "bb_position", "comparator": ">=", "value": 0.84},
                     {"feature": "rsi_14", "comparator": ">=", "value": 61},
                     {"feature": "volatility_20_pips", "comparator": ">=", "value": 2.0},
+                    {"feature": "ai_feat_volatility_impulse_z", "comparator": "<=", "value": 1.5},
                     {"feature": "spread_pips", "comparator": "<=", "value": 1.0},
                 ],
             },

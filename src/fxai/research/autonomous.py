@@ -9,6 +9,7 @@ from typing import Any
 
 import pandas as pd
 
+from fxai.research.generated_features import validate_generated_feature_specs
 from fxai.research.strategy_spec import FeatureCondition, SignalRule, StrategySpec
 
 
@@ -54,6 +55,18 @@ Output exactly one JSON object with this shape:
   "failure_analysis": "What prior failures suggest and how this hypothesis responds.",
   "research_direction": "Why this is the next research step.",
   "feature_ideas": ["Ideas for future generated features, if needed"],
+  "generated_features": [
+    {{
+      "name": "ai_feat_short_snake_case",
+      "description": "What this feature measures",
+      "rationale": "Why this feature may expose market behavior",
+      "formula": {{
+        "op": "zscore",
+        "value": {{"op": "diff", "periods": 1, "value": {{"op": "column", "name": "volatility_20_pips"}}}},
+        "window": 20
+      }}
+    }}
+  ],
   "rules": [
     {{
       "side": "BUY",
@@ -76,6 +89,10 @@ Output exactly one JSON object with this shape:
 
 Hard constraints:
 - Use only the executable feature columns listed above for rule conditions.
+- You may define up to 5 generated_features using the safe formula DSL, then use them in rule conditions.
+- Generated feature names must start with ai_feat_.
+- Formula ops allowed: const, column, add, sub, mul, div, abs, neg, lag, diff, rolling_mean, rolling_std, rolling_min, rolling_max, zscore.
+- Formula windows/periods must be positive and <= 384. Negative lag or future references are forbidden.
 - Do not use timestamp, target, future_return_pips, or future information.
 - Use at most 2 BUY/SELL rules total.
 - Use 2 to 6 conditions per rule.
@@ -86,7 +103,8 @@ Hard constraints:
 
 
 def strategy_from_llm_json(payload: dict[str, Any], feature_columns: list[str]) -> StrategySpec:
-    allowed_features = set(feature_columns)
+    generated_features = validate_generated_feature_specs(payload.get("generated_features", []), feature_columns)
+    allowed_features = set(feature_columns) | {feature["name"] for feature in generated_features}
     strategy_id = _normalize_strategy_id(str(payload.get("strategy_id", "")))
     name = _required_string(payload, "name", max_length=120)
     hypothesis = _required_string(payload, "hypothesis", max_length=1200)
@@ -116,6 +134,7 @@ def strategy_from_llm_json(payload: dict[str, Any], feature_columns: list[str]) 
         "failure_analysis": str(payload.get("failure_analysis", "")),
         "research_direction": str(payload.get("research_direction", "")),
         "feature_ideas": payload.get("feature_ideas", []),
+        "generated_features": generated_features,
     }
     return StrategySpec(
         strategy_id=strategy_id,

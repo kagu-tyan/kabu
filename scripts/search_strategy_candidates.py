@@ -29,6 +29,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--min-dataset-rows", type=int, default=80)
     parser.add_argument("--top", type=int, default=30)
     parser.add_argument("--progress-every", type=int, default=1, help="Print progress every N candidates. Use 0 to print only the final table.")
+    parser.add_argument("--checkpoint-every", type=int, default=50, help="Save partial results every N candidates. Use 0 to save only at the end.")
     return parser.parse_args()
 
 
@@ -43,29 +44,47 @@ def main() -> int:
     )
     output_dir = PROJECT_ROOT / "research" / "strategy_search"
     rows = []
-    for index, strategy in enumerate(itertools.islice(_candidate_strategies(), args.max_candidates), start=1):
-        try:
-            research = _evaluate_pairs(strategy, split.research, output_dir, config)
-            selection = _evaluate_pairs(strategy, [split.selection], output_dir, config)
-            rows.append(_row(index, strategy, research, selection))
-            if _should_print_progress(args.progress_every, index):
-                print(
-                    f"{index:04d} {strategy.strategy_id} "
-                    f"research={research['total_pnl']:.0f} selection={selection['total_pnl']:.0f} "
-                    f"sel_score={_stability_score(selection):.1f}"
+    interrupted = False
+    try:
+        for index, strategy in enumerate(itertools.islice(_candidate_strategies(), args.max_candidates), start=1):
+            try:
+                research = _evaluate_pairs(strategy, split.research, output_dir, config)
+                selection = _evaluate_pairs(strategy, [split.selection], output_dir, config)
+                rows.append(_row(index, strategy, research, selection))
+                if _should_print_progress(args.progress_every, index):
+                    print(
+                        f"{index:04d} {strategy.strategy_id} "
+                        f"research={research['total_pnl']:.0f} selection={selection['total_pnl']:.0f} "
+                        f"sel_score={_stability_score(selection):.1f}"
+                    )
+            except Exception as exc:
+                rows.append(
+                    {
+                        "candidate_no": index,
+                        "strategy_id": strategy.strategy_id,
+                        "family": strategy.metadata.get("family"),
+                        "error": f"{type(exc).__name__}: {exc}",
+                    }
                 )
-        except Exception as exc:
-            rows.append(
-                {
-                    "candidate_no": index,
-                    "strategy_id": strategy.strategy_id,
-                    "family": strategy.metadata.get("family"),
-                    "error": f"{type(exc).__name__}: {exc}",
-                }
-            )
-            if _should_print_progress(args.progress_every, index):
-                print(f"{index:04d} {strategy.strategy_id} ERROR {type(exc).__name__}: {exc}")
+                if _should_print_progress(args.progress_every, index):
+                    print(f"{index:04d} {strategy.strategy_id} ERROR {type(exc).__name__}: {exc}")
+            if _should_checkpoint(args.checkpoint_every, index):
+                _save_results(rows, args.top)
+    except KeyboardInterrupt:
+        interrupted = True
+        print("\nInterrupted. Saving partial strategy search results...")
 
+    result, csv_path, json_path = _save_results(rows, args.top)
+    _print_top(result, args.top)
+    print(f"Saved CSV: {csv_path}")
+    print(f"Saved top JSON: {json_path}")
+    if interrupted:
+        print("Search was interrupted; saved partial results only.")
+    print("Final holdout was not evaluated.")
+    return 0
+
+
+def _save_results(rows: list[dict], top: int) -> tuple[pd.DataFrame, Path, Path]:
     result = pd.DataFrame(rows)
     if not result.empty and "selection_stability_score" in result.columns:
         result = result.sort_values(
@@ -83,12 +102,11 @@ def main() -> int:
     csv_path = report_dir / "strategy_candidate_search.csv"
     json_path = report_dir / "strategy_candidate_search_top.json"
     result.to_csv(csv_path, index=False, encoding="utf-8-sig")
-    json_path.write_text(json.dumps(result.head(args.top).to_dict(orient="records"), ensure_ascii=False, indent=2), encoding="utf-8")
-    _print_top(result, args.top)
-    print(f"Saved CSV: {csv_path}")
-    print(f"Saved top JSON: {json_path}")
-    print("Final holdout was not evaluated.")
-    return 0
+    json_path.write_text(
+        json.dumps(result.head(top).to_dict(orient="records"), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return result, csv_path, json_path
 
 
 def _candidate_strategies():
@@ -346,6 +364,10 @@ def _print_top(result: pd.DataFrame, top: int) -> None:
 
 def _should_print_progress(progress_every: int, index: int) -> bool:
     return progress_every > 0 and index % progress_every == 0
+
+
+def _should_checkpoint(checkpoint_every: int, index: int) -> bool:
+    return checkpoint_every > 0 and index % checkpoint_every == 0
 
 
 if __name__ == "__main__":

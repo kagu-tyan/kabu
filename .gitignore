@@ -8,6 +8,7 @@ data/raw/
 data/processed/
 models/
 research/experiments/
+research/strategy_search/
 research/paper_trades/
 research/autonomous_runs/
 research/final_evaluations/

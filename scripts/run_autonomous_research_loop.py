@@ -57,7 +57,8 @@ def main() -> int:
     if args.iterations <= 0:
         raise SystemExit("--iterations must be positive.")
     data_split = _data_split(args)
-    research_pair = data_split.research[-1]
+    research_pairs = data_split.research
+    research_pair = research_pairs[-1]
     selection_pair = data_split.selection
     feature_columns = feature_columns_from_dataset(research_pair.dataset)
     summary_path = PROCESSED_DIR / AUDJPY.symbol / "reports" / f"{AUDJPY.symbol}_research_strategy_comparison_summary.csv"
@@ -121,7 +122,7 @@ def main() -> int:
                 raise ValueError("Generated feature formula was already tested in prior autonomous research.")
             seen_fingerprints.add(fingerprint)
             seen_feature_formulas.update(feature_formulas)
-            research_record = _evaluate_pair(args, strategy, research_pair, autonomous_dir)
+            research_record = _evaluate_research_pairs(args, strategy, research_pairs, autonomous_dir)
             selection_record = _evaluate_pair(args, strategy, selection_pair, autonomous_dir)
         except Exception as exc:
             errors += 1
@@ -151,8 +152,8 @@ def main() -> int:
             "proposal": proposal,
             "strategy": strategy.to_dict(),
             "data_split": data_split.to_dict(),
-            "research_dataset": str(research_pair.dataset),
-            "research_candles": str(research_pair.candles),
+            "research_datasets": [str(pair.dataset) for pair in research_pairs],
+            "research_candles": [str(pair.candles) for pair in research_pairs],
             "selection_dataset": str(selection_pair.dataset),
             "selection_candles": str(selection_pair.candles),
             "slippage_pips": args.slippage_pips,
@@ -160,9 +161,11 @@ def main() -> int:
             "selection_evaluation": selection_record["evaluation"],
             "backtest_metrics": research_record["backtest_metrics"],
             "selection_backtest_metrics": selection_record["backtest_metrics"],
-            "research_experiment_record_path": research_record["record_path"],
+            "research_experiment_record_paths": research_record["record_paths"],
             "selection_experiment_record_path": selection_record["record_path"],
             "strategy_fingerprint": fingerprint,
+            "research_stability_score": _stability_score(research_record["evaluation"]),
+            "selection_stability_score": _stability_score(selection_record["evaluation"]),
             "estimated_prompt_cost_usd": estimated_cost,
             "llm_model": model,
             "llm_usage": usage,
@@ -176,6 +179,8 @@ def main() -> int:
         print(f"Hypothesis: {strategy.hypothesis}")
         _print_eval("Research", research_record["evaluation"])
         _print_eval("Selection", selection_record["evaluation"])
+        print(f"Research Stability score: {_stability_score(research_record['evaluation']):.1f}")
+        print(f"Selection Stability score: {_stability_score(selection_record['evaluation']):.1f}")
         print(f"Saved autonomous record: {saved_path}")
     return 0
 
@@ -218,6 +223,128 @@ def _evaluate_pair(args: argparse.Namespace, strategy, pair: DatasetPair, output
             slippage_pips=args.slippage_pips,
         ),
     )
+
+
+def _evaluate_research_pairs(args: argparse.Namespace, strategy, pairs: list[DatasetPair], output_dir: Path) -> dict:
+    records = [_evaluate_pair(args, strategy, pair, output_dir) for pair in pairs]
+    return {
+        "evaluation": _combine_evaluations(
+            [record["evaluation"] for record in records],
+            monthly_target_yen=args.monthly_target_yen,
+            max_drawdown_yen=args.max_drawdown_yen,
+        ),
+        "backtest_metrics": _combine_backtest_metrics([record["backtest_metrics"] for record in records]),
+        "records": records,
+        "record_paths": [record["record_path"] for record in records],
+    }
+
+
+def _combine_evaluations(evaluations: list[dict], *, monthly_target_yen: float, max_drawdown_yen: float) -> dict:
+    total_pnl = sum(float(item.get("total_pnl", 0.0)) for item in evaluations)
+    period_months = sum(float(item.get("period_months", 0.0)) for item in evaluations)
+    monthly_pace = total_pnl / period_months if period_months else 0.0
+    max_drawdown = min(float(item.get("max_drawdown", 0.0)) for item in evaluations) if evaluations else 0.0
+    trade_count = sum(int(item.get("trade_count", 0)) for item in evaluations)
+    wins = sum(float(item.get("trade_count", 0)) * float(item.get("win_rate", 0.0)) / 100 for item in evaluations)
+    monthly_pnl = _merge_monthly_pnl(evaluations)
+    monthly_values = [monthly_pnl[month] for month in sorted(monthly_pnl)]
+    threshold = monthly_target_yen if monthly_target_yen > 0 else 0.0
+    positive_month_rate = float(sum(value > 0 for value in monthly_values) / len(monthly_values) * 100) if monthly_values else 0.0
+    negative_flags = [value < 0 for value in monthly_values]
+    passed_profit = bool(trade_count > 0 and total_pnl > 0) if monthly_target_yen <= 0 else monthly_pace >= monthly_target_yen
+    passed_calendar_months = bool(monthly_values and all(value > threshold for value in monthly_values))
+    passed_drawdown = abs(max_drawdown) <= max_drawdown_yen
+    return {
+        "period_months": float(period_months),
+        "total_pnl": float(total_pnl),
+        "monthly_pace": float(monthly_pace),
+        "monthly_target_yen": float(monthly_target_yen),
+        "max_drawdown": float(max_drawdown),
+        "max_drawdown_limit_yen": float(max_drawdown_yen),
+        "trade_count": int(trade_count),
+        "win_rate": float(wins / trade_count * 100) if trade_count else 0.0,
+        "profit_factor": _combined_profit_factor(evaluations),
+        "monthly_pnl": monthly_pnl,
+        "positive_month_rate": positive_month_rate,
+        "negative_month_count": int(sum(negative_flags)),
+        "max_consecutive_negative_months": int(_max_consecutive_true(negative_flags)),
+        "worst_month_pnl": float(min(monthly_values)) if monthly_values else 0.0,
+        "monthly_profit_threshold_yen": float(threshold),
+        "passed_calendar_months": passed_calendar_months,
+        "passed_profit": bool(passed_profit),
+        "passed_drawdown": bool(passed_drawdown),
+        "passed": bool(passed_profit and passed_drawdown and passed_calendar_months),
+        "verdict": _verdict(passed_profit, passed_drawdown, passed_calendar_months),
+        "monthly_pnl_policy": (
+            "Research windows are backtested separately and monthly realized PnL is merged by exit month. "
+            "Final holdout remains excluded from autonomous research."
+        ),
+    }
+
+
+def _combine_backtest_metrics(metrics: list[dict]) -> dict:
+    trade_count = sum(int(item.get("trade_count", 0)) for item in metrics)
+    gross_profit = sum(float(item.get("gross_profit", 0.0)) for item in metrics)
+    gross_loss = sum(float(item.get("gross_loss", 0.0)) for item in metrics)
+    total_pnl = sum(float(item.get("total_pnl", 0.0)) for item in metrics)
+    wins = sum(float(item.get("trade_count", 0)) * float(item.get("win_rate", 0.0)) / 100 for item in metrics)
+    return {
+        "total_pnl": float(total_pnl),
+        "trade_count": int(trade_count),
+        "win_rate": float(wins / trade_count * 100) if trade_count else 0.0,
+        "profit_factor": gross_profit / abs(gross_loss) if gross_loss < 0 else None,
+        "max_drawdown": min(float(item.get("max_drawdown", 0.0)) for item in metrics) if metrics else 0.0,
+        "gross_profit": float(gross_profit),
+        "gross_loss": float(gross_loss),
+    }
+
+
+def _merge_monthly_pnl(evaluations: list[dict]) -> dict[str, float]:
+    monthly: dict[str, float] = {}
+    for evaluation in evaluations:
+        for month, pnl in evaluation.get("monthly_pnl", {}).items():
+            monthly[month] = monthly.get(month, 0.0) + float(pnl)
+    return {month: float(monthly[month]) for month in sorted(monthly)}
+
+
+def _combined_profit_factor(evaluations: list[dict]) -> float | None:
+    # Evaluation records do not carry gross profit/loss, so keep the field nullable here.
+    factors = [float(item["profit_factor"]) for item in evaluations if item.get("profit_factor") is not None]
+    return float(sum(factors) / len(factors)) if factors else None
+
+
+def _stability_score(evaluation: dict) -> float:
+    return float(
+        evaluation.get("total_pnl", 0.0)
+        + evaluation.get("positive_month_rate", 0.0) * 20
+        + min(evaluation.get("worst_month_pnl", 0.0), 0.0)
+        + evaluation.get("max_drawdown", 0.0) * 0.5
+    )
+
+
+def _max_consecutive_true(values: list[bool]) -> int:
+    max_count = 0
+    current = 0
+    for value in values:
+        if value:
+            current += 1
+            max_count = max(max_count, current)
+        else:
+            current = 0
+    return max_count
+
+
+def _verdict(passed_profit: bool, passed_drawdown: bool, passed_calendar_months: bool) -> str:
+    failed = []
+    if not passed_profit:
+        failed.append("PROFIT")
+    if not passed_drawdown:
+        failed.append("DRAWDOWN")
+    if not passed_calendar_months:
+        failed.append("CALENDAR_MONTHS")
+    if not failed:
+        return "PASS"
+    return "FAIL_" + "_AND_".join(failed)
 
 
 def _estimate_prompt_cost(prompt: str, cost_per_1k_tokens: float) -> float:

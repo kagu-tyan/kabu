@@ -44,6 +44,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-errors", type=int, default=5)
     parser.add_argument("--max-estimated-cost-usd", type=float, default=0.25)
     parser.add_argument("--estimated-cost-per-1k-tokens", type=float, default=0.0006)
+    parser.add_argument("--stop-on-selection-positive", action="store_true")
+    parser.add_argument("--stop-on-research-and-selection-positive", action="store_true")
     parser.add_argument(
         "--use-template-proposal",
         action="store_true",
@@ -177,6 +179,9 @@ def main() -> int:
         _print_eval("Research", research_record["evaluation"])
         _print_eval("Selection", selection_record["evaluation"])
         print(f"Saved autonomous record: {saved_path}")
+        if _should_stop_on_positive(args, research_record["evaluation"], selection_record["evaluation"]):
+            print("Stopping: configured positive target reached without touching final holdout.")
+            break
     return 0
 
 
@@ -315,6 +320,16 @@ def _print_eval(label: str, evaluation: dict) -> None:
     print(f"{label} Trades: {evaluation['trade_count']}")
     print(f"{label} Win rate: {evaluation['win_rate']:.1f}%")
     print(f"{label} Verdict: {evaluation['verdict']}")
+
+
+def _should_stop_on_positive(args: argparse.Namespace, research: dict, selection: dict) -> bool:
+    research_positive = research.get("total_pnl", 0) > 0 and research.get("passed_calendar_months", False)
+    selection_positive = selection.get("total_pnl", 0) > 0 and selection.get("passed_calendar_months", False)
+    if args.stop_on_research_and_selection_positive:
+        return bool(research_positive and selection_positive)
+    if args.stop_on_selection_positive:
+        return bool(selection_positive)
+    return False
 
 
 def _system_prompt() -> str:

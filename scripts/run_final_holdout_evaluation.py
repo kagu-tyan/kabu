@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +22,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--units", type=int, default=10_000)
     parser.add_argument("--monthly-target-yen", type=float, default=0.0)
     parser.add_argument("--max-drawdown-yen", type=float, default=10_000.0)
+    parser.add_argument("--force", action="store_true", help="Allow re-evaluating the same strategy on final holdout.")
     return parser.parse_args()
 
 
@@ -32,11 +34,21 @@ def main() -> int:
     if not final:
         raise SystemExit("Record does not contain a final_holdout data split.")
     strategy = _strategy_from_dict(record["strategy"])
+    output_dir = PROJECT_ROOT / "research" / "final_evaluations"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    index_path = output_dir / "final_evaluation_index.jsonl"
+    output_path = output_dir / f"{strategy.strategy_id}_final_holdout.json"
+    if output_path.exists() and not args.force:
+        raise SystemExit(
+            "Final holdout output already exists for this strategy. "
+            "Use --force only if you intentionally accept the overfitting risk."
+        )
+    _reject_duplicate_final_eval(index_path, strategy.strategy_id, str(record_path), force=args.force)
     result = run_research_strategy(
         strategy,
         dataset_path=Path(final["dataset"]),
         candles_path=Path(final["candles"]),
-        output_dir=PROJECT_ROOT / "research" / "final_evaluations",
+        output_dir=output_dir,
         config=ResearchRunConfig(
             units=args.units,
             monthly_target_yen=args.monthly_target_yen,
@@ -53,10 +65,23 @@ def main() -> int:
         "experiment_record_path": result["record_path"],
         "note": "Final holdout evaluation. Do not feed this result back into research prompts.",
     }
-    output_dir = PROJECT_ROOT / "research" / "final_evaluations"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / f"{strategy.strategy_id}_final_holdout.json"
     output_path.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")
+    with index_path.open("a", encoding="utf-8") as handle:
+        handle.write(
+            json.dumps(
+                {
+                    "evaluated_at": datetime.now(timezone.utc).isoformat(),
+                    "strategy_id": strategy.strategy_id,
+                    "source_record": str(record_path),
+                    "output_path": str(output_path),
+                    "total_pnl": result["evaluation"]["total_pnl"],
+                    "verdict": result["evaluation"]["verdict"],
+                    "forced": bool(args.force),
+                },
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
     evaluation = result["evaluation"]
     print(f"Strategy: {strategy.strategy_id}")
     print(f"Final Total PnL: {evaluation['total_pnl']:.0f} JPY")
@@ -89,6 +114,20 @@ def _strategy_from_dict(payload: dict) -> StrategySpec:
         ],
         metadata=payload.get("metadata", {}),
     )
+
+
+def _reject_duplicate_final_eval(index_path: Path, strategy_id: str, source_record: str, *, force: bool) -> None:
+    if force or not index_path.exists():
+        return
+    for line in index_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        if record.get("strategy_id") == strategy_id or record.get("source_record") == source_record:
+            raise SystemExit(
+                "Final holdout was already evaluated for this strategy or source record. "
+                "Use --force only if you intentionally accept the overfitting risk."
+            )
 
 
 if __name__ == "__main__":

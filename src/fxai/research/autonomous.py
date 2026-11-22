@@ -202,19 +202,24 @@ def _autonomous_history(autonomous_dir: Path) -> str:
         if record.get("data_role") != "research":
             continue
         strategy = record.get("strategy", {})
+        metadata = strategy.get("metadata", {})
         evaluation = record.get("evaluation", {})
         rows.append(
             {
                 "strategy_id": strategy.get("strategy_id"),
                 "hypothesis": strategy.get("hypothesis"),
+                "generated_features": metadata.get("generated_features", []),
                 "total_pnl": evaluation.get("total_pnl"),
+                "monthly_pnl": evaluation.get("monthly_pnl"),
+                "positive_month_rate": evaluation.get("positive_month_rate"),
+                "worst_month_pnl": evaluation.get("worst_month_pnl"),
                 "monthly_pace": evaluation.get("monthly_pace"),
                 "max_drawdown": evaluation.get("max_drawdown"),
                 "trade_count": evaluation.get("trade_count"),
                 "win_rate": evaluation.get("win_rate"),
                 "verdict": evaluation.get("verdict"),
-                "failure_analysis": strategy.get("metadata", {}).get("failure_analysis"),
-                "research_direction": strategy.get("metadata", {}).get("research_direction"),
+                "failure_analysis": metadata.get("failure_analysis"),
+                "next_research_direction": metadata.get("research_direction"),
             }
         )
         if len(rows) >= 8:

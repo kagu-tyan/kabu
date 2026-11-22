@@ -188,6 +188,35 @@ def built_in_strategies() -> list[StrategySpec]:
             metadata={"source": "derived_from_range_reversion_v1", "family": "mean_reversion"},
         ),
         StrategySpec(
+            strategy_id="range_reversion_sweep_best_v1",
+            name="Range Reversion Sweep Best V1",
+            hypothesis=(
+                "A wider ADX allowance with moderate Bollinger/RSI edges may increase active trades while preserving "
+                "drawdown control across multiple cached Dukascopy windows."
+            ),
+            rules=[
+                SignalRule(
+                    side="BUY",
+                    conditions=[
+                        FeatureCondition("adx_14", "<=", 22),
+                        FeatureCondition("bb_position", "<=", 0.15),
+                        FeatureCondition("rsi_14", "<=", 38),
+                        FeatureCondition("spread_pips", "<=", 1.0),
+                    ],
+                ),
+                SignalRule(
+                    side="SELL",
+                    conditions=[
+                        FeatureCondition("adx_14", "<=", 22),
+                        FeatureCondition("bb_position", ">=", 0.85),
+                        FeatureCondition("rsi_14", ">=", 62),
+                        FeatureCondition("spread_pips", "<=", 1.0),
+                    ],
+                ),
+            ],
+            metadata={"source": "range_reversion_sweep", "family": "mean_reversion"},
+        ),
+        StrategySpec(
             strategy_id="fib_regime_continuation_v1",
             name="Fib Regime Continuation V1",
             hypothesis=(

@@ -28,6 +28,7 @@ def parse_args():
     parser.add_argument("--timeout-seconds", type=int, default=30)
     parser.add_argument("--retry-attempts", type=int, default=2)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--no-repair", action="store_true", help="Disable a slow retry of incomplete months.")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
     return parser.parse_args()
@@ -74,6 +75,14 @@ def main():
                     raise RuntimeError("Missing M15 file or quality report")
                 report = json.loads(quality.read_text(encoding="utf-8"))
                 failed_days = report.get("failed_days", [])
+                if failed_days and not args.no_repair:
+                    print(f"REPAIR {period}: retrying failed days with one worker")
+                    run([sys.executable, "scripts/download_audjpy.py", "--start", str(first),
+                         "--end", str(last), "--timeout-seconds", str(max(60, args.timeout_seconds)),
+                         "--retry-attempts", str(max(3, args.retry_attempts)),
+                         "--workers", "1", "--skip-errors"], False)
+                    report = json.loads(quality.read_text(encoding="utf-8"))
+                    failed_days = report.get("failed_days", [])
                 if failed_days:
                     incomplete.append({"period": period, "failed_days": failed_days})
                     print(f"INCOMPLETE {period}: {len(failed_days)} failed days; dataset withheld")

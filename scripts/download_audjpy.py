@@ -40,6 +40,7 @@ def main() -> int:
         raise SystemExit("--start must be earlier than --end")
 
     download_status: list[dict[str, str]] = []
+    download_errors: list[dict[str, str]] = []
     print(f"Loading {AUDJPY.symbol} M1 BID/ASK from Dukascopy: {start} to {end} (end exclusive)")
     m1 = load_or_download_m1_range(
         AUDJPY,
@@ -52,6 +53,7 @@ def main() -> int:
         skip_errors=args.skip_errors,
         skip_weekends=not args.include_weekends,
         progress_callback=_make_progress_callback(download_status),
+        error_callback=lambda day, error: download_errors.append({"date": str(day), "error": error}),
     )
     if m1.empty:
         print("No rows were loaded. This can happen on weekends or market holidays.")
@@ -79,6 +81,7 @@ def main() -> int:
                 "start": str(start),
                 "end_exclusive": str(end),
                 "download_status": download_status,
+                "download_errors": download_errors,
                 "failed_days": [
                     item["date"] for item in download_status if item["status"] == "failed"
                 ],
@@ -94,6 +97,8 @@ def main() -> int:
         encoding="utf-8",
     )
 
+    for item in download_errors:
+        print(f"FAILED DETAIL [{item['date']}]: {item['error']}", flush=True)
     print(f"M1 rows:  {len(m1):,}")
     print(f"M1 rows after weekend filter: {len(m1_for_analysis):,}")
     print(f"M15 rows: {len(m15):,}")

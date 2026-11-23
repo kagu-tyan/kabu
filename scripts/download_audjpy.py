@@ -23,6 +23,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Download AUD/JPY M1 data and build M15 dataset.")
     parser.add_argument("--start", required=True, help="Start date, inclusive. Example: 2026-11-16")
     parser.add_argument("--end", required=True, help="End date, exclusive. Example: 2026-11-18")
+    parser.add_argument("--workers", type=int, default=4, help="Concurrent days (1-8).")
     parser.add_argument("--overwrite", action="store_true", help="Download files again even if cached.")
     parser.add_argument("--timeout-seconds", type=int, default=60)
     parser.add_argument("--retry-attempts", type=int, default=3)
@@ -45,6 +46,7 @@ def main() -> int:
         start,
         end,
         overwrite=args.overwrite,
+        workers=args.workers,
         timeout_seconds=args.timeout_seconds,
         retry_attempts=args.retry_attempts,
         skip_errors=args.skip_errors,

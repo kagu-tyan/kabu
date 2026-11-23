@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import lzma
+import os
 import struct
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -68,7 +70,7 @@ def download_m1_day(
 ) -> DownloadResult:
     side = side.upper()
     path = raw_m1_path(instrument, day, side)
-    if path.exists() and not overwrite:
+    if path.exists() and not overwrite and path.stat().st_size > 0:
         return DownloadResult(day, side, path, downloaded=False, bytes_written=path.stat().st_size)
 
     headers = {"User-Agent": "audjpy-fx-analysis-ai/0.1"}
@@ -88,7 +90,12 @@ def download_m1_day(
         body = response.content
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(body)
+    temp = path.with_name(path.name + ".part")
+    try:
+        temp.write_bytes(body)
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
     return DownloadResult(day, side, path, downloaded=True, bytes_written=len(body))
 
 
@@ -154,49 +161,53 @@ def load_or_download_m1_range(
     skip_errors: bool = False,
     skip_weekends: bool = True,
     progress_callback: Callable[[date, str], None] | None = None,
+    workers: int = 1,
 ) -> pd.DataFrame:
-    frames = []
-    for day in iter_dates(start, end):
-        if skip_weekends and day.weekday() >= 5:
-            if progress_callback:
+    if workers < 1 or workers > 8:
+        raise ValueError("workers must be between 1 and 8")
+    days = [day for day in iter_dates(start, end) if not (skip_weekends and day.weekday() >= 5)]
+    if progress_callback and skip_weekends:
+        for day in iter_dates(start, end):
+            if day.weekday() >= 5:
                 progress_callback(day, "weekend-skip")
-            continue
-        if progress_callback:
-            progress_callback(day, "start")
+
+    def fetch_day(day: date):
         side_frames = []
-        try:
-            for side in ("BID", "ASK"):
-                result = download_m1_day(
-                    instrument,
-                    day,
-                    side,
-                    overwrite=overwrite,
-                    timeout_seconds=timeout_seconds,
-                    retry_attempts=retry_attempts,
-                )
-                side_frames.append(read_m1_candles(result.path, instrument, day, side))
-        except Exception:
-            if progress_callback:
-                progress_callback(day, "failed")
-            if skip_errors:
-                continue
-            raise
-
+        for side in ("BID", "ASK"):
+            result = download_m1_day(
+                instrument, day, side, overwrite=overwrite,
+                timeout_seconds=timeout_seconds, retry_attempts=retry_attempts,
+            )
+            side_frames.append(read_m1_candles(result.path, instrument, day, side))
         if side_frames[0].empty and side_frames[1].empty:
-            if progress_callback:
-                progress_callback(day, "empty")
-            continue
+            return "empty", None
+        if side_frames[0].empty or side_frames[1].empty:
+            raise ValueError(f"Incomplete BID/ASK pair for {day}")
+        merged = pd.merge(side_frames[0], side_frames[1], on="timestamp", how="inner", validate="one_to_one")
+        if merged.empty:
+            raise ValueError(f"No aligned BID/ASK rows for {day}")
+        return "ok", merged
 
-        merged = pd.merge(side_frames[0], side_frames[1], on="timestamp", how="outer")
-        frames.append(merged)
-        if progress_callback:
-            progress_callback(day, "ok")
-
-    if not frames:
+    frames_by_day = {}
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(fetch_day, day): day for day in days}
+        for future in as_completed(futures):
+            day = futures[future]
+            try:
+                status, frame = future.result()
+                if frame is not None:
+                    frames_by_day[day] = frame
+            except Exception:
+                if progress_callback:
+                    progress_callback(day, "failed")
+                if not skip_errors:
+                    raise
+            else:
+                if progress_callback:
+                    progress_callback(day, status)
+    if not frames_by_day:
         return pd.DataFrame()
-
-    df = pd.concat(frames, ignore_index=True)
-    return df.sort_values("timestamp").reset_index(drop=True)
+    return pd.concat([frames_by_day[day] for day in sorted(frames_by_day)], ignore_index=True).sort_values("timestamp").reset_index(drop=True)
 
 
 def _empty_m1_frame(side: str) -> pd.DataFrame:

@@ -27,6 +27,7 @@ def parse_args():
     parser.add_argument("--threshold-pips", type=float, default=5.0)
     parser.add_argument("--timeout-seconds", type=int, default=30)
     parser.add_argument("--retry-attempts", type=int, default=2)
+    parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
     return parser.parse_args()
@@ -67,7 +68,7 @@ def main():
         try:
             run([sys.executable, "scripts/download_audjpy.py", "--start", str(first),
                  "--end", str(last), "--timeout-seconds", str(args.timeout_seconds),
-                 "--retry-attempts", str(args.retry_attempts), "--skip-errors"], args.dry_run)
+                 "--retry-attempts", str(args.retry_attempts), "--workers", str(args.workers), "--skip-errors"], args.dry_run)
             if not args.dry_run:
                 if not candle.exists() or not quality.exists():
                     raise RuntimeError("Missing M15 file or quality report")

@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import pandas as pd
@@ -111,18 +112,35 @@ def _get_with_retry(
     timeout_seconds: int,
     retry_attempts: int,
 ) -> requests.Response:
+    """Back off on provider throttling/outage; never silently accept HTTP errors."""
     last_error: Exception | None = None
     for url in urls:
-        for attempt in range(retry_attempts):
+        for attempt in range(max(1, retry_attempts)):
             try:
                 response = requests.get(url, headers=headers, timeout=timeout_seconds)
-                if response.status_code in {429, 500, 502, 503, 504}:
-                    response.raise_for_status()
+                response.raise_for_status()
                 return response
+            except requests.HTTPError as exc:
+                last_error = exc
+                status = exc.response.status_code if exc.response is not None else None
+                if status not in {429, 500, 502, 503, 504}:
+                    raise
+                retry_after = exc.response.headers.get("Retry-After") if exc.response is not None else None
+                delay = min(60, 5 * 2 ** attempt)
+                if retry_after:
+                    try:
+                        delay = min(120, max(0, int(retry_after)))
+                    except ValueError:
+                        try:
+                            delay = min(120, max(0, (parsedate_to_datetime(retry_after) - datetime.now(timezone.utc)).total_seconds()))
+                        except (TypeError, ValueError, OverflowError):
+                            pass
+                if attempt + 1 < retry_attempts:
+                    time.sleep(delay)
             except requests.RequestException as exc:
                 last_error = exc
                 if attempt + 1 < retry_attempts:
-                    time.sleep(min(30, 2 ** attempt * 2))
+                    time.sleep(min(60, 5 * 2 ** attempt))
     if last_error is not None:
         raise last_error
     raise RuntimeError("No Dukascopy URL was attempted.")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from fxai.config import Instrument
@@ -80,7 +81,7 @@ def _rsi(close: pd.Series, window: int) -> pd.Series:
     diff = close.diff()
     gain = diff.clip(lower=0).rolling(window, min_periods=window).mean()
     loss = (-diff.clip(upper=0)).rolling(window, min_periods=window).mean()
-    rs = gain / loss.replace(0, pd.NA)
+    rs = gain / loss.replace(0, np.nan)
     return 100 - (100 / (1 + rs))
 
 
@@ -112,9 +113,9 @@ def _adx(high: pd.Series, low: pd.Series, close: pd.Series, window: int) -> pd.S
     plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0.0)
     minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0.0)
     atr = _atr(high, low, close, window)
-    plus_di = 100 * plus_dm.rolling(window, min_periods=window).sum() / atr.replace(0, pd.NA)
-    minus_di = 100 * minus_dm.rolling(window, min_periods=window).sum() / atr.replace(0, pd.NA)
-    dx = (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, pd.NA) * 100
+    plus_di = 100 * plus_dm.rolling(window, min_periods=window).sum() / atr.replace(0, np.nan)
+    minus_di = 100 * minus_dm.rolling(window, min_periods=window).sum() / atr.replace(0, np.nan)
+    dx = (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan) * 100
     return dx.rolling(window, min_periods=window).mean()
 
 
@@ -126,7 +127,7 @@ def _add_bollinger_features(features: pd.DataFrame, close: pd.Series, instrument
     lower = middle - 2 * std
     width = upper - lower
     features["bb_width_pips"] = width / instrument.pip_size
-    features["bb_position"] = (close - lower) / width.replace(0, pd.NA)
+    features["bb_position"] = (close - lower) / width.replace(0, np.nan)
     features["bb_upper_distance_pips"] = (upper - close) / instrument.pip_size
     features["bb_lower_distance_pips"] = (close - lower) / instrument.pip_size
     features["bb_above_upper"] = (close > upper).astype(int)
@@ -146,7 +147,7 @@ def _add_recent_high_low_features(
         range_ = recent_high - recent_low
         features[f"dist_recent_high_{window}_pips"] = (recent_high - close) / instrument.pip_size
         features[f"dist_recent_low_{window}_pips"] = (close - recent_low) / instrument.pip_size
-        features[f"range_position_{window}"] = (close - recent_low) / range_.replace(0, pd.NA)
+        features[f"range_position_{window}"] = (close - recent_low) / range_.replace(0, np.nan)
 
 
 def _add_fibonacci_features(
@@ -160,7 +161,7 @@ def _add_fibonacci_features(
         swing_high = high.rolling(window, min_periods=window).max()
         swing_low = low.rolling(window, min_periods=window).min()
         swing_range = swing_high - swing_low
-        features[f"fib_position_{window}"] = (close - swing_low) / swing_range.replace(0, pd.NA)
+        features[f"fib_position_{window}"] = (close - swing_low) / swing_range.replace(0, np.nan)
         for level in (0.236, 0.382, 0.5, 0.618, 0.786):
             level_price = swing_low + swing_range * level
             level_name = str(level).replace(".", "")

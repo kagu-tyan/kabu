@@ -18,6 +18,7 @@ from fxai.config import Instrument, RAW_DIR
 
 
 DUKASCOPY_BASE_URL = "https://datafeed.dukascopy.com/datafeed"
+DUKASCOPY_ALTERNATE_BASE_URL = "https://www.dukascopy.com/datafeed"
 M1_RECORD = struct.Struct(">IIIIIf")
 
 
@@ -79,7 +80,10 @@ def download_m1_day(
 
     headers = {"User-Agent": "audjpy-fx-analysis-ai/0.1"}
     response = _get_with_retry(
-        [m1_candle_url(instrument, day, side)],
+        [
+            m1_candle_url(instrument, day, side),
+            m1_candle_url(instrument, day, side, base_url=DUKASCOPY_ALTERNATE_BASE_URL),
+        ],
         headers=headers,
         timeout_seconds=timeout_seconds,
         retry_attempts=retry_attempts,
@@ -112,10 +116,14 @@ def _get_with_retry(
     timeout_seconds: int,
     retry_attempts: int,
 ) -> requests.Response:
-    """Back off on provider throttling/outage; never silently accept HTTP errors."""
+    """Try independent Dukascopy HTTP hostnames, then bounded backoff.
+
+    Both hosts serve the same provider, so neither is guaranteed to bypass an outage.
+    A 404 is not a successful empty candle file.
+    """
     last_error: Exception | None = None
-    for url in urls:
-        for attempt in range(max(1, retry_attempts)):
+    for attempt in range(max(1, retry_attempts)):
+        for url in urls:
             try:
                 response = requests.get(url, headers=headers, timeout=timeout_seconds)
                 response.raise_for_status()
@@ -124,9 +132,9 @@ def _get_with_retry(
                 last_error = exc
                 status = exc.response.status_code if exc.response is not None else None
                 if status not in {429, 500, 502, 503, 504}:
+                    # Non-retryable errors must remain visible in diagnostics.
                     raise
                 retry_after = exc.response.headers.get("Retry-After") if exc.response is not None else None
-                delay = min(60, 5 * 2 ** attempt)
                 if retry_after:
                     try:
                         delay = min(120, max(0, int(retry_after)))
@@ -134,13 +142,13 @@ def _get_with_retry(
                         try:
                             delay = min(120, max(0, (parsedate_to_datetime(retry_after) - datetime.now(timezone.utc)).total_seconds()))
                         except (TypeError, ValueError, OverflowError):
-                            pass
-                if attempt + 1 < retry_attempts:
-                    time.sleep(delay)
+                            delay = 0
+                    if delay and attempt + 1 < retry_attempts:
+                        time.sleep(delay)
             except requests.RequestException as exc:
                 last_error = exc
-                if attempt + 1 < retry_attempts:
-                    time.sleep(min(60, 5 * 2 ** attempt))
+        if attempt + 1 < retry_attempts:
+            time.sleep(min(60, 5 * 2 ** attempt))
     if last_error is not None:
         raise last_error
     raise RuntimeError("No Dukascopy URL was attempted.")

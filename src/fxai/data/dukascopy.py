@@ -17,7 +17,6 @@ from fxai.config import Instrument, RAW_DIR
 
 
 DUKASCOPY_BASE_URL = "https://datafeed.dukascopy.com/datafeed"
-DUKASCOPY_HTTP_BASE_URL = "http://datafeed.dukascopy.com/datafeed"
 M1_RECORD = struct.Struct(">IIIIIf")
 
 
@@ -71,23 +70,29 @@ def download_m1_day(
     side = side.upper()
     path = raw_m1_path(instrument, day, side)
     if path.exists() and not overwrite and path.stat().st_size > 0:
-        return DownloadResult(day, side, path, downloaded=False, bytes_written=path.stat().st_size)
+        try:
+            read_m1_candles(path, instrument, day, side)
+            return DownloadResult(day, side, path, downloaded=False, bytes_written=path.stat().st_size)
+        except (lzma.LZMAError, EOFError, ValueError):
+            path.unlink(missing_ok=True)
 
     headers = {"User-Agent": "audjpy-fx-analysis-ai/0.1"}
     response = _get_with_retry(
-        [
-            m1_candle_url(instrument, day, side),
-            m1_candle_url(instrument, day, side, base_url=DUKASCOPY_HTTP_BASE_URL),
-        ],
+        [m1_candle_url(instrument, day, side)],
         headers=headers,
         timeout_seconds=timeout_seconds,
         retry_attempts=retry_attempts,
     )
-    if response.status_code == 404:
-        body = b""
-    else:
-        response.raise_for_status()
-        body = response.content
+    response.raise_for_status()
+    body = response.content
+    if not body:
+        raise ValueError(f"Empty response for {day} {side}")
+    try:
+        raw = lzma.decompress(body)
+        if len(raw) % M1_RECORD.size:
+            raise ValueError("Unexpected record length")
+    except (lzma.LZMAError, EOFError, ValueError) as exc:
+        raise ValueError(f"Invalid Dukascopy response for {day} {side}: {exc}") from exc
 
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".part")
@@ -116,7 +121,8 @@ def _get_with_retry(
                 return response
             except requests.RequestException as exc:
                 last_error = exc
-                time.sleep(1.5 * (attempt + 1))
+                if attempt + 1 < retry_attempts:
+                    time.sleep(min(30, 2 ** attempt * 2))
     if last_error is not None:
         raise last_error
     raise RuntimeError("No Dukascopy URL was attempted.")
@@ -161,6 +167,7 @@ def load_or_download_m1_range(
     skip_errors: bool = False,
     skip_weekends: bool = True,
     progress_callback: Callable[[date, str], None] | None = None,
+    error_callback: Callable[[date, str], None] | None = None,
     workers: int = 1,
 ) -> pd.DataFrame:
     if workers < 1 or workers > 8:
@@ -197,7 +204,9 @@ def load_or_download_m1_range(
                 status, frame = future.result()
                 if frame is not None:
                     frames_by_day[day] = frame
-            except Exception:
+            except Exception as exc:
+                if error_callback:
+                    error_callback(day, f"{type(exc).__name__}: {exc}")
                 if progress_callback:
                     progress_callback(day, "failed")
                 if not skip_errors:

@@ -15,7 +15,7 @@ import pandas as pd
 
 from fxai.research.market_context import build_market_context
 
-POLICY = "trader_replay_v2"
+POLICY = "trader_replay_v3"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
@@ -244,27 +244,21 @@ def forecast_feedback(data, index, forecasts, previous_decision):
 
 
 def validate_forecast_review(raw, feedback):
-    """Require acknowledgment of the newest newly matured forecast, not invented history."""
+    """Attach program-owned facts and separately validate the model's explanation.
+
+    The factual review is evidence supplied to the model, not proof that the
+    model understood it. Ignore any model-supplied copy of these fields.
+    """
     expected = feedback["required_review"]
-    review = raw.get("forecast_review")
-    if expected is None:
-        # Omitted and explicit null are equivalent when no result exists.
-        if review is not None:
-            raise ValueError("No newly resolved forecast to review")
-    else:
-        if (not isinstance(review, dict) or type(review.get("forecast_index")) is not int
-                or review["forecast_index"] != expected["forecast_index"]):
-            raise ValueError("Review must identify the required forecast")
-        for k in ("predicted_pips", "actual_pips"):
-            if abs(_number(review.get(k), -1000000, 1000000)-expected[k]) > 0.051:
-                raise ValueError("Forecast review numbers disagree with observed evidence")
-        # Store program-verified facts, not model-generated copies.
-        review = {k: expected[k] for k in ("forecast_index", "predicted_pips", "actual_pips")}
+    review = None if expected is None else {
+        k: expected[k] for k in ("forecast_index", "predicted_pips", "actual_pips")
+    }
     try:
         learning_update = _text(raw.get("learning_update"))
     except ValueError:
         raise ValueError("learning_update must be a nonempty explanation up to 600 characters") from None
-    return {"forecast_review": review, "learning_update": learning_update}
+    return {"forecast_review": review, "forecast_review_source": "program",
+            "learning_update": learning_update}
 
 
 SYSTEM_PROMPT = """You are an experimental AUD/JPY trader in a historical simulation, not a live broker.
@@ -280,13 +274,12 @@ Use past market experience as evidence, not certainty. WAIT is valid; never forc
 Write all explanatory text in Japanese; keep JSON keys, action names and numeric values unchanged.
 When holding, read the immutable original thesis and subsequent decisions. Compare actual progress to original and latest forecast.
 Do not automatically exit just because a forecast target is reached; reassess extension or invalidation. Do not widen risk.
-Return only one JSON object. All six base top-level fields are required on every decision:
-action, reason, difference_from_expectation, forecast_review, learning_update, forecast, plus the action-specific fields when applicable.
-For the first decision, forecast_review must be JSON null, not a string or object. Still provide learning_update describing the initial evidence and uncertainty.
+Return only one JSON object. All five base top-level fields are required on every decision:
+action, reason, difference_from_expectation, learning_update, forecast, plus the action-specific fields when applicable.
+The program attaches factual forecast review records automatically. Do not return forecast_review or copy its identifier. Interpret the supplied evidence in learning_update. At the first decision explain initial evidence and uncertainty.
 action: WAIT/BUY/SELL when flat, HOLD/EXIT when holding.
 reason and difference_from_expectation: nonempty explicit explanations, each <=600 characters.
-forecast_review: null if forecast_feedback.required_review is null; otherwise an object with forecast_index (integer), predicted_pips and actual_pips (numbers copied from required_review).
-learning_update: Japanese explanation <=600 characters of the evidence, what was wrong or still unknown, and what changes or stays in the new forecast. If no new result, explicitly say so; use current observations without inventing a completed review.
+learning_update: Japanese explanation <=600 characters. If forecast_feedback.required_review is not null, interpret that specific completed prediction and explain the direction of the error, the relevant observed market change, and how the new forecast changes or why it stays. Do not merely restate the figures. If no new result, explicitly say so and use current observations without inventing a completed review.
 forecast: {horizon_bars:4 or 8 or 16, up: probability, flat: probability, down: probability, expected_move_pips: signed number}.
 Probabilities sum to 1. Up means midpoint rises >=5 pips at horizon, down falls >=5, flat otherwise.
 For BUY/SELL also give thesis, invalidation, extension_condition (strings <=600 chars) and risk_pips within allowed bounds.
@@ -528,10 +521,8 @@ def smoke_decision(packet):
         action = "EXIT" if len(packet["position"]["reviews"]) >= 2 else "HOLD"
     elif packet["context_ready"] and packet["context"]["market_regime"] in ("up", "down"):
         action = "BUY" if packet["context"]["market_regime"] == "up" else "SELL"
-    required = packet["forecast_feedback"]["required_review"]
-    review = None if required is None else {k: required[k] for k in ("forecast_index", "predicted_pips", "actual_pips")}
     return {"action": action, "reason": "Synthetic smoke decision only",
-            "forecast_review": review, "learning_update": "Synthetic feedback acknowledgment only",
+            "learning_update": "Synthetic feedback acknowledgment only",
             "difference_from_expectation": "Test chronological review", "forecast": {
                 "horizon_bars": 4, "up": .33, "flat": .34, "down": .33, "expected_move_pips": 0},
             "thesis": "Synthetic test", "invalidation": "Synthetic test", "extension_condition": "Synthetic test",

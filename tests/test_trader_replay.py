@@ -112,19 +112,23 @@ def test_feedback_reviews_new_results_and_never_future():
             assert f["elapsed_bars"] < f["horizon_bars"]
     decisions = [e for e in result["journal"] if e["event"] == "decision"]
     assert decisions[2]["forecast_review"]["forecast_index"] == 550
+    assert decisions[2]["forecast_review_source"] == "program"
     assert decisions[2]["forecast_feedback"]["required_review"] is not None
 
 
-def test_feedback_rejects_invented_or_wrong_review():
+def test_feedback_facts_owned_by_program_not_model():
     from fxai.research.trader_replay import validate_forecast_review
-    with pytest.raises(ValueError):
-        validate_forecast_review({"forecast_review": {"forecast_index": 1}, "learning_update": "test"}, {"required_review": None})
+    raw = {"forecast_review": {"forecast_index": 1}, "learning_update": "test"}
+    result = validate_forecast_review(raw, {"required_review": None})
+    assert result["forecast_review"] is None
+    assert result["forecast_review_source"] == "program"
     feedback = {"required_review": {"forecast_index": 550, "predicted_pips": 0.0, "actual_pips": -6.6}}
-    raw = {"forecast_review": {"forecast_index": 550, "predicted_pips": 0.0, "actual_pips": 6.6}, "learning_update": "test"}
-    with pytest.raises(ValueError):
-        validate_forecast_review(raw, feedback)
-    raw["forecast_review"]["actual_pips"] = -6.6
-    assert validate_forecast_review(raw, feedback)["forecast_review"]["actual_pips"] == -6.6
+    for raw in ({"learning_update": "test"},
+                {"forecast_review": {"forecast_index": 1, "actual_pips": 6.6}, "learning_update": "test"}):
+        result = validate_forecast_review(raw, feedback)
+        assert result["forecast_review"] == feedback["required_review"]
+        assert result["forecast_review_source"] == "program"
+        assert result["learning_update"] == "test"
 
 
 def test_missing_empty_review_is_safe_but_learning_update_required():

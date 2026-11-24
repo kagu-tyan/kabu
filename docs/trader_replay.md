@@ -1,4 +1,4 @@
-# Stateful trader brain — research replay v2
+# Stateful trader brain — research replay v3
 
 This is a separate research-only path alongside autonomous strategy generation. It is NOT live trading or a validated profitable system.
 
@@ -29,4 +29,4 @@ The durable journal records explicit decision rationales, predictions, immutable
 
 ## Forecast feedback v2
 
-Every decision sees newly matured forecasts in chronological order, the latest resolved forecasts regardless of context similarity, pending forecast progress, recent signed forecast errors grouped by horizon, completed price moves and changes in context since the previous decision. The newest newly matured forecast must be explicitly acknowledged by index and predicted/actual pips; invented or mismatched reviews fail closed. No newly matured result means a null review. The journal stores the actual feedback packet and the model's explicit learning_update, with Japanese explanations requested. This checks factual acknowledgment, not whether the model truly learned or whether forecast quality improved. Do not force a direction or a trade from recent bias. Compare v1 and v2 on identical research windows and model settings before drawing conclusions. Cross-run learning remains unimplemented.
+Every decision sees newly matured forecasts in chronological order, the latest resolved forecasts regardless of context similarity, pending forecast progress, recent signed forecast errors grouped by horizon, completed price moves and changes in context since the previous decision. In v3 the program attaches the newest newly matured forecast's index and predicted/actual pips directly, marked forecast_review_source=program. No newly matured result means a null review. Model-supplied copies of these fields are ignored. The model must still supply a nonempty learning_update, with Japanese explanations requested. The journal stores both the factual feedback and the model's explanation separately. This guarantees correct record linkage, not factual accuracy of the model's explanation or evidence of learning. Invalid trading decisions and missing learning_update still fail closed. Do not force a direction or a trade from recent bias. Compare v1 and v2 on identical research windows and model settings before drawing conclusions. Cross-run learning remains unimplemented.

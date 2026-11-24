@@ -14,6 +14,8 @@ class LLMConfig:
     model: str
     base_url: str = "https://api.openai.com/v1"
     timeout_seconds: int = 90
+    reasoning_effort: str | None = None
+    max_completion_tokens: int | None = None
 
     @classmethod
     def from_env(cls) -> "LLMConfig":
@@ -45,21 +47,28 @@ def generate_json_with_usage(
     config: LLMConfig | None = None,
 ) -> LLMJsonResult:
     config = config or LLMConfig.from_env()
+    body = {
+        "model": config.model,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    if config.reasoning_effort is None:
+        body["temperature"] = 0.7
+    else:
+        # Keep reasoning model requests free of sampling parameters.
+        body["reasoning_effort"] = config.reasoning_effort
+    if config.max_completion_tokens is not None:
+        body["max_completion_tokens"] = config.max_completion_tokens
     response = requests.post(
         f"{config.base_url}/chat/completions",
         headers={
             "Authorization": f"Bearer {config.api_key}",
             "Content-Type": "application/json",
         },
-        json={
-            "model": config.model,
-            "temperature": 0.7,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-        },
+        json=body,
         timeout=config.timeout_seconds,
     )
     response.raise_for_status()

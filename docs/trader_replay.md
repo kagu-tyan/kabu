@@ -35,3 +35,16 @@ Every decision sees newly matured forecasts in chronological order, the latest r
 ## Forecast benchmarking v4
 
 Use --forecast-horizon 8 for a fixed two-hour forecast experiment. The default remains adaptive horizon selection. A mismatched fixed horizon is rejected, never silently relabeled. Every accepted forecast stores two causal comparators at its own horizon: equal probabilities with zero point movement, and historical frequencies with a median point prediction from the first available context group with at least 20 matured observations (exact context, regime/phase, regime; otherwise uniform fallback). The 20-observation threshold is a heuristic. These are not trade signals. Compare model and baseline scores on identical scored observations, with separate horizon summaries; overall mixed-horizon results should not be used to compare experiments with different horizons. Historical point median targets absolute error, not expected return. No learning or profit claim follows from a small sample. The model remains responsible for forecasts and trade decisions. The journal now includes the historical aggregate evidence at decision time. Cross-run learning remains unimplemented.
+
+
+## Optional reasoning model experiment
+
+The replay CLI accepts --reasoning-effort low/medium/high, which sets Chat Completions reasoning_effort and omits temperature. Use a model supporting the selected effort and JSON mode. --max-completion-tokens optionally bounds per-call completion tokens including reasoning; it is not a monetary cap. Request settings are recorded without credentials. Existing callers and experiments without these switches retain their previous request format. Example:
+
+```powershell
+$env:OPENAI_MODEL = "gpt-5.5"
+$env:LLM_TIMEOUT_SECONDS = "180"
+.\.venv\Scripts\python.exe scripts\run_trader_replay.py --split-manifest data/processed/AUDJPY/research_partitions/manifest.json --use-llm --max-api-calls 12 --forecast-horizon 8 --reasoning-effort medium --max-completion-tokens 8192
+```
+
+This compares the same research window and forecast horizon, but model-specific inference settings differ. No API compatibility or prediction performance is guaranteed until tested. Never reuse this model selection for the autonomous research loop without checking its separate price estimator and API compatibility. The test window has already been inspected repeatedly and is not a holdout.

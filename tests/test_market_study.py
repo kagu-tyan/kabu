@@ -84,6 +84,8 @@ def test_memory_snapshot_ignores_future_and_requires_support():
     assert original == build_memory(changed, 800)
     assert original["known_at"] == (d.iloc[799]["timestamp"]+pd.Timedelta(minutes=15)).isoformat()
     assert not original["records"]  # less than four months of support
+    assert len(original["cautions"]) == 9
+    assert all(r["status"] == "inconclusive" for r in original["cautions"])
 
 
 def test_memory_recall_only_applicable_and_no_future():
@@ -127,4 +129,5 @@ def test_replay_memory_opt_in_uses_frozen_cutoff():
     result = replay(d, decide, ReplayConfig(start_index=800, bars=12, max_calls=3, study_memory=True))
     assert result["market_study_snapshot"]["cutoff_index_exclusive"] == 800
     assert result["market_study_snapshot"]["records"] == []
-    assert all("market_study_memory" in p and not p["market_study_memory"] for p in packets)
+    assert packets and all("market_study_memory" in p for p in packets)
+    assert all(r["status"] == "inconclusive" for p in packets for r in p["market_study_memory"])

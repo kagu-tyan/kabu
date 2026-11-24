@@ -16,7 +16,7 @@ import pandas as pd
 
 from fxai.research.market_context import build_market_context
 
-POLICY = "trader_replay_v7"
+POLICY = "trader_replay_v8"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
@@ -317,7 +317,7 @@ Use recent_completed_move_pips_by_bars and context_change to assess changes; do 
 Explain what evidence changed your expectation, or why retaining it is justified. Never mechanically chase recent errors.
 Use past market experience as evidence, not certainty. WAIT is valid; never force a trade to demonstrate learning.
 If completed trade self-reviews are supplied, consider their conditional lessons and uncertainty alongside current evidence. They are unverified hypotheses, not mandatory trading rules.
-If market_study_memory is supplied, treat it as a frozen historical research snapshot, not a calibrated probability for the current event. Consider absolute frequencies, distribution, adverse excursions, horizon, sample support and differences from the present situation. Never force a trade from a provisional association.
+If market_study_memory is supplied, treat it as a frozen historical research snapshot, not a calibrated probability for the current event. Consider absolute frequencies, distribution, adverse excursions, horizon, sample support and differences from the present situation. Never force a trade from a provisional association. A not_replicated record means the stated hypothesis did not pass the screen, not that its opposite is true. Inconclusive means insufficient evidence; do not infer an edge.
 A decision to WAIT is separate from a directional forecast: a market can be more likely to fall yet offer no worthwhile entry.
 Compare current historical frequencies and observed changes before estimating probabilities and signed expected_move_pips.
 Do not reuse prior probabilities simply because the prior action was WAIT. Keeping a forecast unchanged is valid if supported by evidence.

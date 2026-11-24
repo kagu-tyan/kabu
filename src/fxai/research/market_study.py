@@ -25,7 +25,7 @@ METRICS = ("return_pips", "down", "up", "flat", "down_excursion_pips",
            "up_excursion_pips")
 
 
-def observations(candles, horizon, *, all_anchors=False):
+def observations(candles, horizon, *, all_anchors=False, all_regimes=False):
     if horizon not in HORIZONS:
         raise ValueError("Unsupported horizon")
     data = prepare_candles(candles)
@@ -40,11 +40,14 @@ def observations(candles, horizon, *, all_anchors=False):
     known = t + STEP
     eligible = (ctx["context_ready"] & past_ok & future_ok
                 & np.isfinite(ctx[["momentum_4", "rebound_atr"]]).all(axis=1)
-                & ctx["market_regime"].isin(["range", "mixed"])
+                & ctx["market_regime"].isin(["range", "mixed", "up", "down", "transition_candidate"] if all_regimes else ["range", "mixed"])
                 & ctx["regime_volatility"].isin(["low", "normal", "high"])
                 & (all_anchors | (np.arange(len(data)) % (horizon+1) == 0))
                 & ((known < SPLIT) == (mature < SPLIT)))
     out = ctx.loc[eligible, ["market_regime", "regime_volatility", "momentum_4", "rebound_atr", "break_low"]].copy()
+    if all_regimes:
+        for key in ("break_high", "momentum_change_4", "rsi_change", "body_balance", "upper_wick_ratio", "lower_wick_ratio", "pullback_atr", "market_phase"):
+            out[key] = ctx[key]
     out["origin_index"] = out.index
     out["known_at"] = known
     out["outcome_known_at"] = mature
@@ -116,6 +119,7 @@ def compare(frame, parent, event):
             monthly.append({"month": month, "event_n": sum(g["event"]["n"] for g in gs),
                             "control_n": sum(g["control"]["n"] for g in gs),
                             "down_frequency_difference": weighted("down", "event", gs)-weighted("down", "control", gs),
+                            "up_frequency_difference": weighted("up", "event", gs)-weighted("up", "control", gs),
                             "return_difference_pips": weighted("return_pips", "event", gs)-weighted("return_pips", "control", gs)})
     # A descriptive stability check, not an independent-sample significance test.
     return {"event": summarize(events), "control": summarize(controls),
@@ -130,8 +134,11 @@ def _compact_period(period):
     return {k: v for k, v in period.items() if k != "strata"}
 
 
-def evidence_status(primary, sensitivity):
+def evidence_status(primary, sensitivity, direction="down"):
     """Conservative heuristic, not a significance test or verified knowledge."""
+    if direction not in ("up", "down"):
+        raise ValueError("Invalid direction")
+    sign = 1 if direction == "up" else -1
     reasons = []
     for label, periods in (("grid", primary), ("all_anchors", sensitivity)):
         for name, p in periods.items():
@@ -142,10 +149,10 @@ def evidence_status(primary, sensitivity):
                     or p["matched_event_n"] < 0.5*p["event"]["n"]):
                 reasons.append(tag + ":insufficient_support")
                 continue
-            if not m or not (m["difference"]["down"] > 0 and m["difference"]["return_pips"] < 0):
+            if not m or not (m["difference"][direction] > 0 and sign*m["difference"]["return_pips"] > 0):
                 reasons.append(tag + ":direction_not_replicated")
                 continue
-            stable = sum(x["down_frequency_difference"] > 0 and x["return_difference_pips"] < 0
+            stable = sum(x[f"{direction}_frequency_difference"] > 0 and sign*x["return_difference_pips"] > 0
                          for x in p["monthly"])
             if stable <= len(p["monthly"])/2:
                 reasons.append(tag + ":monthly_inconsistency")
@@ -183,13 +190,16 @@ def build_memory(candles, start_index):
     prefix = data.iloc[:start_index].copy()
     cutoff = (prefix.iloc[-1]["timestamp"] + STEP).isoformat()
     report = study(prefix)
-    records = []
+    records, cautions = [], []
     for row in report["results"]:
-        if row["evidence"]["status"] != "provisional_replicated_association":
-            continue
-        records.append({
+        reasons = row["evidence"]["reasons"]
+        status = row["evidence"]["status"]
+        if status != "provisional_replicated_association":
+            status = "inconclusive" if any("insufficient_support" in r for r in reasons) else "not_replicated"
+        target = records if status == "provisional_replicated_association" else cautions
+        target.append({
             "hypothesis": row["hypothesis"], "horizon_bars": row["horizon_bars"],
-            "status": row["evidence"]["status"], "known_at": cutoff,
+            "status": status, "reasons": reasons, "known_at": cutoff,
             "periods": {name: {"matched_event_n": p["matched_event_n"],
                                 "matched_control_n": p["matched_control_n"],
                                 "matched_months": len(p["monthly"]),
@@ -199,10 +209,10 @@ def build_memory(candles, start_index):
         })
     return {"policy": MEMORY_POLICY, "study_policy": POLICY, "known_at": cutoff,
             "cutoff_index_exclusive": start_index, "thresholds": report["thresholds"],
-            "records": records,
+            "records": records, "cautions": cautions,
             "screening": [{"hypothesis": r["hypothesis"], "horizon_bars": r["horizon_bars"], **r["evidence"]}
                           for r in report["results"]],
-            "warning": "Research-only provisional associations. Thresholds chosen after inspecting prior replay; not a holdout. Frozen before this replay. No automatic trading rule."}
+            "warning": "Research-only evidence, including inconclusive and not-replicated studies. Neither means the opposite direction is established. Thresholds chosen after inspecting prior replay; not a holdout. Frozen before this replay. No automatic trading rule."}
 
 
 def recall_memory(snapshot, current, *, break_low, continuous_lookback, known_at):
@@ -217,5 +227,5 @@ def recall_memory(snapshot, current, *, break_low, continuous_lookback, known_at
         applicable.add("strong_momentum")
         if r is not None and r <= 0.5:
             applicable.add("shallow_rebound")
-    return [record for record in snapshot["records"]
+    return [record for record in snapshot["records"] + snapshot.get("cautions", [])
             if record["hypothesis"] in applicable and pd.Timestamp(record["known_at"]) <= pd.Timestamp(known_at)]

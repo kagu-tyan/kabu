@@ -96,7 +96,7 @@ def main():
     if result["market_study_snapshot"] is not None:
         snapshot = result["market_study_snapshot"]
         recalled = sum(bool(e.get("market_study_memory")) for e in result["journal"] if e["event"] == "decision")
-        print(f"Study memory: cutoff={snapshot['known_at']}; records={len(snapshot['records'])}; decisions with recall={recalled}")
+        print(f"Study memory: cutoff={snapshot['known_at']}; records={len(snapshot['records'])}; cautions={len(snapshot.get('cautions', []))}; decisions with recall={recalled}")
     print(f"Saved: {dest}")
     return 1 if any(e["event"]=="decision_error" for e in result["journal"]) else 0
 

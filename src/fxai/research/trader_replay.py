@@ -16,7 +16,7 @@ import pandas as pd
 
 from fxai.research.market_context import build_market_context
 
-POLICY = "trader_replay_v9"
+POLICY = "trader_replay_v10"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
@@ -46,8 +46,11 @@ class ReplayConfig:
     forecast_horizon: int | None = None
     max_reflection_calls: int = 0
     study_memory: bool = False
+    post_exit_learning: bool = False
 
     def validate(self):
+        if type(self.post_exit_learning) is not bool:
+            raise ValueError("Invalid post-exit learning flag")
         if type(self.study_memory) is not bool:
             raise ValueError("Invalid study memory flag")
         if type(self.max_reflection_calls) is not int or not 0 <= self.max_reflection_calls <= 100:
@@ -325,6 +328,7 @@ Do not reuse prior probabilities simply because the prior action was WAIT. Keepi
 If fixed_forecast_horizon is not null, use that exact horizon_bars. Otherwise choose 4, 8 or 16.
 Write all explanatory text in Japanese; keep JSON keys, action names and numeric values unchanged.
 When holding, read the immutable original thesis and subsequent decisions. Compare actual progress to original and latest forecast.
+If post_exit_learning is supplied, inspect newly_available and related completed trade diagnostics. Distinguish the original forecast direction, actual executable PnL, post-exit path and fixed-horizon initial-stop shadow. A shadow that did better does not prove the actual exit was wrong; a shadow that did worse does not prove tightening is always correct. Consider whether the current thesis is invalidated or the move is ordinary adverse noise, and explain the relevance or limitations of any new diagnostic in learning_update. Do not widen an existing stop, raise risk, or use a single trade as a rule. Never infer an outcome for a pending review.
 Do not automatically exit just because a forecast target is reached; reassess extension or invalidation. Do not widen risk.
 Return only one JSON object. All five base top-level fields are required on every decision:
 action, reason, difference_from_expectation, learning_update, forecast, plus the action-specific fields when applicable.
@@ -385,6 +389,9 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         from fxai.research.frozen_research_memory import POLICY as MEMORY_POLICY, recall as recall_research
         if research_snapshot.get("policy") != MEMORY_POLICY or pd.Timestamp(research_snapshot["known_at"]) > data.iloc[config.start_index]["timestamp"]:
             raise ValueError("Research snapshot must predate replay start")
+    from fxai.research.post_exit_review import review_trade, summarize as summarize_post_exit
+    post_exit_reviews = []
+    reviewed_entries = set()
     experience = Experience(data, context)
     cash = peak = config.initial_cash
     pos = pending = None
@@ -540,6 +547,15 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                     key: {"brier": sum((base[k]-int(k==outcome))**2 for k in ("up","flat","down")),
                           "absolute_error_pips": abs(actual-base["point_pips"])}
                     for key, base in f["benchmarks"].items()}
+        if config.post_exit_learning:
+            for trade in trades:
+                if trade["entry_index"] in reviewed_entries:
+                    continue
+                review = review_trade(data, trade, config, i)
+                if review is not None:
+                    post_exit_reviews.append(review)
+                    reviewed_entries.add(trade["entry_index"])
+                    journal.append({"event": "post_exit_review", **review})
         if stopped or i == end:
             break
         if calls >= config.max_calls:
@@ -603,6 +619,12 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                                   "max_spread_pips": config.max_spread_pips, "slippage_pips": config.slippage_pips,
                                   "max_hold_bars": config.max_hold_bars, "units": config.units},
                   "evidence_warning": "Matured midpoint observations; nonoverlapping anchors per horizon do not imply independence. Descriptive frequencies, not executable returns."}
+        if config.post_exit_learning:
+            available = [r for r in post_exit_reviews if r["status"] == "completed"]
+            related = sorted(available, key=lambda r: (-relation(r["entry_context"]), -r["exit_index"]))[:3]
+            new = [r for r in available if previous is None or
+                   pd.Timestamp(r["known_at"]) > pd.Timestamp(previous["known_at"])]
+            packet["post_exit_learning"] = {"newly_available": new[-3:], "related": related}
         if study_snapshot is not None:
             continuous = i >= 95 and data["timestamp"].iloc[i-95:i+1].diff().iloc[1:].eq(STEP).all()
             # Match using original unrounded features, not rounded packet values.
@@ -648,6 +670,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                         "context_change": context_change, "forecast_benchmarks": benchmarks,
                         **({"market_study_memory": packet["market_study_memory"]} if study_snapshot is not None else {}),
                         **({"autonomous_research_memory": packet["autonomous_research_memory"]} if research_snapshot is not None else {}),
+                        **({"post_exit_learning": packet["post_exit_learning"]} if config.post_exit_learning else {}),
                         "market_experience_summary": [
                             {k: v for k, v in p.items() if k != "similar_cases"}
                             for p in packet["market_experience"]]})
@@ -682,6 +705,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             "decision_gate": decision_gate,
             "market_study_snapshot": study_snapshot,
             "autonomous_research_snapshot": research_snapshot,
+            "post_exit_reviews": post_exit_reviews,
+            "post_exit_summary": summarize_post_exit(trades, post_exit_reviews) if config.post_exit_learning else None,
             "reflection_calls": reflection_attempts,
             "completed_self_reviews": sum("self_review" in t for t in trades),
             "metrics": {"trades": len(trades), "pnl_yen": cash-config.initial_cash, "max_close_drawdown_yen": drawdown,

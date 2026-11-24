@@ -22,6 +22,7 @@ def main():
     p.add_argument("--start-index", type=int, default=2000, help="Index relative to chosen partition.")
     p.add_argument("--data-role", choices=("research","selection"), default="research")
     p.add_argument("--research-memory", action="store_true", help="Freeze paid autonomous studies from research only; selection replay required.")
+    p.add_argument("--post-exit-learning", action="store_true", help="Recall matured post-exit diagnostics; no additional API calls.")
     p.add_argument("--study-memory", action="store_true", help="Build frozen research memory from candles before the replay start.")
     p.add_argument("--bars", type=int, default=48)
     p.add_argument("--max-api-calls", type=int, default=12)
@@ -72,7 +73,7 @@ def main():
             print(f"Frozen studies: {len(snapshot['records'])}; cutoff: {snapshot['known_at']}",flush=True)
     config = ReplayConfig(start_index=offset+a.start_index, bars=a.bars, max_calls=a.max_api_calls,
                           forecast_horizon=a.forecast_horizon, max_reflection_calls=a.max_reflection_calls,
-                          study_memory=a.study_memory)
+                          study_memory=a.study_memory, post_exit_learning=a.post_exit_learning)
     usage = []
     model_settings = None
     reflect = None
@@ -132,6 +133,8 @@ def main():
             "endpoint_decisions":sum(bool(r["endpoint"]) for r in recalls),
             "landmark_decisions":sum(bool(r["landmark"]) for r in recalls),
             "observed_landmarks":sum(r["observed_landmark"] is not None for r in recalls)}))
+    if result["post_exit_summary"] is not None:
+        print("Post-exit learning:", json.dumps(result["post_exit_summary"]))
     print(f"Saved: {dest}")
     return 1 if any(e["event"]=="decision_error" for e in result["journal"]) else 0
 

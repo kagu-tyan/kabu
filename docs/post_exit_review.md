@@ -1,0 +1,7 @@
+# Delayed post-exit learning (v10)
+
+Opt-in --post-exit-learning. Each actual completed trade is reviewed at max(exit index+8, original forecast origin+horizon), after that candle closes. Fixed 4/8 M15 windows exclude exit candle; bid/ask executable exit proxies include slippage. Signed values are relative to actual exit fill, not a new entry or attainable profit. Gaps are rejected; incomplete windows remain pending. No final partition, no extra API calls, no change to execution or risk limits. Up to three new and three related completed diagnostics are provided to the existing decision call and logged. This is in-run memory only.
+
+Initial-stop shadow: reconstruct from actual entry with original stop and original forecast horizon (or earlier max hold). Only compare actual hard-stop or discretionary review exits at/before the shadow target. Same adverse gap fill and slippage convention as replay. Ignores portfolio drawdown, other trades, discretionary exits and stop tightening; never resurrect a stopped shadow. Not a portfolio backtest or a recommendation to loosen risk. Midpoint direction is not executable return. A single counterfactual is not a causal lesson.
+
+scripts/audit_post_exit.py reads v9/v10 saved reports and verifies partition hashes, offsets and timestamps; it uses no candle beyond the recorded processed window, conservatively excludes last candle of stopped runs, and never loads final for analysis. It does not alter original reports or import hindsight into live replay memory. No automatic cross-run learning.

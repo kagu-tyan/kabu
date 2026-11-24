@@ -16,7 +16,7 @@ import pandas as pd
 
 from fxai.research.market_context import build_market_context
 
-POLICY = "trader_replay_v11"
+POLICY = "trader_replay_v12"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
@@ -48,8 +48,11 @@ class ReplayConfig:
     study_memory: bool = False
     post_exit_learning: bool = False
     wait_learning: bool = False
+    dynamic_timing: bool = False
 
     def validate(self):
+        if type(self.dynamic_timing) is not bool:
+            raise ValueError("Invalid dynamic timing flag")
         if type(self.wait_learning) is not bool:
             raise ValueError("Invalid WAIT learning flag")
         if type(self.post_exit_learning) is not bool:
@@ -407,6 +410,11 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     reflection_attempts = 0
     decision_gate = {"flat_scheduled": 0, "context_not_ready": 0,
                      "ready_by_regime": {}, "ready_by_phase": {}, "budget_skipped_bars": 0}
+    if config.dynamic_timing:
+        from fxai.research.decision_timing import observe, choose_timing, early_limit
+        decision_gate.update(early_limit=early_limit(config.max_calls), early_calls=0,
+                             early_quota_skipped=0, early_budget_skipped=0,
+                             timing_by_reason={}, last_decision_at=None)
     stopped = False
     slip = config.slippage_pips * PIP
     last = config.start_index - 1
@@ -577,10 +585,26 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             # Continue observing until replay end to score outstanding forecasts.
             decision_gate["budget_skipped_bars"] += 1
             continue
-        if not pos:
-            if (i-config.start_index) % config.flat_interval:
+        timing = None
+        if config.dynamic_timing:
+            prior = recent[-1]["origin_index"] if recent else None
+            observed = observe(data, context, i, prior)
+            timing = choose_timing(observed, holding=bool(pos), flat_interval=config.flat_interval,
+                                   calls=calls, max_calls=config.max_calls,
+                                   early_used=decision_gate["early_calls"])
+            if timing["reason"] in ("early_quota", "early_budget"):
+                decision_gate[timing["reason"]+"_skipped"] += 1
+            if timing["reason"] == "context_not_ready":
+                decision_gate["context_not_ready"] += 1
+            if not timing["due"]:
                 continue
-            decision_gate["flat_scheduled"] += 1
+        if not pos:
+            if not config.dynamic_timing:
+                if (i-config.start_index) % config.flat_interval:
+                    continue
+                decision_gate["flat_scheduled"] += 1
+            elif timing["reason"] == "scheduled":
+                decision_gate["flat_scheduled"] += 1
             state = context.iloc[i]
             if not state["context_ready"]:
                 decision_gate["context_not_ready"] += 1
@@ -654,6 +678,13 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         if research_snapshot is not None:
             packet["autonomous_research_memory"] = recall_research(research_snapshot,data,context,i,pos,config.forecast_horizon)
             packet["autonomous_research_warning"] = research_snapshot["warning"]
+        if config.dynamic_timing:
+            packet["decision_timing"] = timing
+            reason = timing["reason"]
+            counts = decision_gate["timing_by_reason"]
+            counts[reason] = counts.get(reason, 0) + 1
+            decision_gate["early_calls"] += int(reason == "early_change")
+            decision_gate["last_decision_at"] = known_at
         calls += 1
         stage = "model_request"
         try:
@@ -690,6 +721,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                         **({"autonomous_research_memory": packet["autonomous_research_memory"]} if research_snapshot is not None else {}),
                         **({"post_exit_learning": packet["post_exit_learning"]} if config.post_exit_learning else {}),
                         **({"wait_learning": packet["wait_learning"]} if config.wait_learning else {}),
+                        **({"decision_timing": timing} if config.dynamic_timing else {}),
                         "market_experience_summary": [
                             {k: v for k, v in p.items() if k != "similar_cases"}
                             for p in packet["market_experience"]]})

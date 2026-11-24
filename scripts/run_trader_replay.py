@@ -22,6 +22,7 @@ def main():
     p.add_argument("--start-index", type=int, default=2000, help="Index relative to chosen partition.")
     p.add_argument("--data-role", choices=("research","selection"), default="research")
     p.add_argument("--research-memory", action="store_true", help="Freeze paid autonomous studies from research only; selection replay required.")
+    p.add_argument("--dynamic-timing", action="store_true", help="Opt into bounded event-driven flat reviews.")
     p.add_argument("--wait-learning", action="store_true", help="Recall matured WAIT shadows; no additional API calls.")
     p.add_argument("--post-exit-learning", action="store_true", help="Recall matured post-exit diagnostics; no additional API calls.")
     p.add_argument("--study-memory", action="store_true", help="Build frozen research memory from candles before the replay start.")
@@ -75,7 +76,7 @@ def main():
     config = ReplayConfig(start_index=offset+a.start_index, bars=a.bars, max_calls=a.max_api_calls,
                           forecast_horizon=a.forecast_horizon, max_reflection_calls=a.max_reflection_calls,
                           study_memory=a.study_memory, post_exit_learning=a.post_exit_learning,
-                          wait_learning=a.wait_learning)
+                          wait_learning=a.wait_learning, dynamic_timing=a.dynamic_timing)
     usage = []
     model_settings = None
     reflect = None
@@ -91,6 +92,9 @@ def main():
         if a.wait_learning:
             from fxai.research.wait_review import LEARNING_PROMPT
             prompt += "\n" + LEARNING_PROMPT
+        if a.dynamic_timing:
+            from fxai.research.decision_timing import TIMING_PROMPT
+            prompt += "\n" + TIMING_PROMPT
         def decide(packet):
             result = generate_json_with_usage(prompt, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
             usage.append({"purpose": "decision", "model": result.model, "usage": result.usage})

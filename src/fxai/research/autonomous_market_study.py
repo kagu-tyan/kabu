@@ -185,8 +185,13 @@ def observe(frames):
                 for period in ("earlier", "later"):
                     part = pool.loc[pool["period"].eq(period)]
                     grid = part["origin_index"].to_numpy() % (horizon+1) == 0
-                    ids, keys = pd.factorize(pd.MultiIndex.from_frame(part[MATCH]), sort=False)
-                    months = np.array([k[0] for k in keys], dtype=object)
+                    if part.empty:
+                        # Older pandas cannot factorize an empty MultiIndex.
+                        ids = np.empty(0, dtype=np.intp)
+                        months = np.empty(0, dtype=object)
+                    else:
+                        ids, keys = pd.factorize(pd.MultiIndex.from_frame(part[MATCH]), sort=False)
+                        months = np.array([k[0] for k in keys], dtype=object)
                     atoms = {name: tuple(np.asarray(x, dtype=bool) for x in atom(part, name))
                              for name in ATOMS if name != base}
                     prepared[period] = (grid, ids, months, atoms)

@@ -80,3 +80,19 @@ def test_observed_response_requires_catalog_and_grounded_review_target():
     _, saved = validate_observed_response({"hypothesis":h,"review":review}, previous, [c])
     assert saved["reviewed_fingerprint"] == "prior"
     assert saved["status"] == "unverified_interpretation"
+
+
+def test_observe_empty_period_and_scope():
+    from fxai.research.autonomous_market_study import ATOMS, observe
+    row = {v[0]: 0.0 for v in ATOMS.values()}
+    row.update(period="earlier", month="2023-01", origin_index=0,
+               market_regime="range", regime_volatility="normal", session=0,
+               break_low=False, break_high=False)
+    frame = pd.DataFrame([row])
+    for data in (frame, frame.iloc[:0]):
+        report = observe({4: data})
+        assert report["candidates"] == []
+        assert len(report["overview"]) == 12
+        assert all(r["periods"]["later"]["primary"] == 0 for r in report["overview"])
+        assert all(r["periods"]["later"]["all_anchors"] == 0 for r in report["overview"])
+        json.dumps(report, allow_nan=False)

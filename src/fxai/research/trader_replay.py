@@ -1,0 +1,412 @@
+"""Chronological, research-only trader brain replay. No broker integration.
+
+Candle timestamps are opening times; decisions see completed candles only.
+The LLM provides explicit plans and revisions, never executable code or orders.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from collections import deque
+import math
+from typing import Callable
+
+import numpy as np
+import pandas as pd
+
+from fxai.research.market_context import build_market_context
+
+POLICY = "trader_replay_v1"
+PIP = 0.01
+STEP = pd.Timedelta(minutes=15)
+HORIZONS = (4, 8, 16)
+KEYS = ("market_regime", "market_phase", "regime_volatility")
+NUMERIC = ("momentum_4", "momentum_16", "momentum_change_4", "body_balance",
+           "upper_wick_ratio", "lower_wick_ratio", "rsi_change", "macd_hist_change",
+           "pullback_atr", "rebound_atr", "regime_volatility_ratio",
+           "regime_medium_direction_score", "regime_long_direction_score")
+SCALES = np.array([2, 4, 2, 0.5, 0.3, 0.3, 15, 0.5, 4, 4, 0.7, 2, 2])
+ACTIONS = ("WAIT", "BUY", "SELL", "HOLD", "EXIT")
+
+
+@dataclass(frozen=True)
+class ReplayConfig:
+    start_index: int = 2000
+    bars: int = 48
+    max_calls: int = 24
+    flat_interval: int = 4
+    max_hold_bars: int = 32
+    initial_cash: float = 100000.0
+    units: int = 1000
+    max_risk_pips: float = 15.0
+    max_spread_pips: float = 3.0
+    max_entry_gap_pips: float = 5.0
+    slippage_pips: float = 0.2
+    max_drawdown_yen: float = 2000.0
+
+    def validate(self):
+        for name in ("start_index", "bars", "max_calls", "flat_interval", "max_hold_bars", "units"):
+            value = getattr(self, name)
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"Invalid {name}")
+        for name in ("initial_cash", "max_risk_pips", "max_spread_pips",
+                     "max_entry_gap_pips", "max_drawdown_yen"):
+            if not math.isfinite(getattr(self, name)) or getattr(self, name) <= 0:
+                raise ValueError(f"Invalid {name}")
+        if not math.isfinite(self.slippage_pips) or not 0 <= self.slippage_pips < self.max_risk_pips:
+            raise ValueError("Invalid slippage")
+
+
+def _number(value, low, high):
+    if isinstance(value, bool) or not isinstance(value, (float, int)):
+        raise ValueError("Expected numeric value")
+    if not math.isfinite(value) or not low <= value <= high:
+        raise ValueError(f"Numeric value outside [{low}, {high}]")
+    return float(value)
+
+
+def _text(value):
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 600:
+        raise ValueError("Expected nonempty explanation up to 600 characters")
+    return value.strip()
+
+
+def validate_decision(raw, position, config):
+    """Normalize only allowlisted fields; never accept model-defined sizing."""
+    if not isinstance(raw, dict):
+        raise ValueError("Decision must be an object")
+    action = raw.get("action")
+    if action not in (("HOLD", "EXIT") if position else ("WAIT", "BUY", "SELL")):
+        raise ValueError("Invalid action for position")
+    forecast = raw.get("forecast")
+    if not isinstance(forecast, dict) or type(forecast.get("horizon_bars")) is not int or forecast["horizon_bars"] not in HORIZONS:
+        raise ValueError("Invalid forecast horizon")
+    probs = {k: _number(forecast.get(k), 0, 1) for k in ("up", "flat", "down")}
+    if abs(sum(probs.values()) - 1) > 0.011:
+        raise ValueError("Scenario probabilities must sum to 1")
+    result = {"action": action, "reason": _text(raw.get("reason")),
+              "difference_from_expectation": _text(raw.get("difference_from_expectation")),
+              "forecast": {"horizon_bars": forecast["horizon_bars"], **probs,
+                           "expected_move_pips": _number(forecast.get("expected_move_pips"), -500, 500)}}
+    if action in ("BUY", "SELL"):
+        result["plan"] = {"thesis": _text(raw.get("thesis")),
+                          "invalidation": _text(raw.get("invalidation")),
+                          "extension_condition": _text(raw.get("extension_condition")),
+                          "risk_pips": _number(raw.get("risk_pips"), max(1.0, config.slippage_pips + 0.1), config.max_risk_pips)}
+    if action == "HOLD":
+        # A new protective price is optional; it can only tighten in execution.
+        result["protective_price"] = None if raw.get("protective_price") is None else _number(raw["protective_price"], 0.0001, 100000)
+        result["updated_expectation"] = _text(raw.get("updated_expectation"))
+    return result
+
+
+def prepare_candles(candles):
+    data = candles.copy()
+    data["timestamp"] = pd.to_datetime(data["timestamp"], utc=True)
+    if data["timestamp"].isna().any() or data["timestamp"].duplicated().any():
+        raise ValueError("Invalid timestamps")
+    data = data.sort_values("timestamp").reset_index(drop=True)
+    for side in ("bid", "ask", "mid"):
+        cols = [f"{name}_{side}" for name in ("open", "high", "low", "close")]
+        data[cols] = data[cols].astype(float)
+        if not np.isfinite(data[cols]).all().all() or (data[cols] <= 0).any().any():
+            raise ValueError("Invalid prices")
+        o, h, l, c = (data[k] for k in cols)
+        if ((h < o) | (h < c) | (l > o) | (l > c) | (h < l)).any():
+            raise ValueError("Invalid OHLC")
+    for name in ("open", "high", "low", "close"):
+        if (data[f"{name}_ask"] < data[f"{name}_bid"]).any():
+            raise ValueError("Crossed bid/ask")
+    return data
+
+
+def _context(row):
+    return {**{k: str(row[k]) for k in KEYS},
+            **{k: round(float(row[k]), 5) if math.isfinite(float(row[k])) else None for k in NUMERIC}}
+
+
+class Experience:
+    """Market outcomes mature only after their horizon has completed.
+
+    Non-overlapping anchor grid per horizon; no selection by outcome.
+    Similarity compares causal features and never looks at the future return.
+    """
+    def __init__(self, data, context):
+        self.data = data
+        self.context = context
+        self.last = -1
+        self.samples = {h: [] for h in HORIZONS}
+
+    def advance(self, index):
+        if index < self.last:
+            raise ValueError("Experience cannot move backwards")
+        for end in range(self.last + 1, index + 1):
+            for h in HORIZONS:
+                start = end - h
+                if start < 0 or start % h or not self.context.iloc[start]["context_ready"]:
+                    continue
+                past = self.data.iloc[start:end + 1]
+                if not past["timestamp"].diff().iloc[1:].eq(STEP).all():
+                    continue
+                origin = float(past.iloc[0]["close_mid"])
+                future = past.iloc[1:]
+                row = self.context.iloc[start]
+                self.samples[h].append({
+                    "at": self.data.iloc[start]["timestamp"].isoformat(),
+                    "known_at": (self.data.iloc[end]["timestamp"] + STEP).isoformat(),
+                    "context": _context(row),
+                    "return_pips": round((float(future.iloc[-1]["close_mid"]) - origin) / PIP, 4),
+                    "up_excursion_pips": round(max(0.0, (float(future["high_mid"].max()) - origin) / PIP), 4),
+                    "down_excursion_pips": round(max(0.0, (origin - float(future["low_mid"].min())) / PIP), 4),
+                })
+        self.last = index
+
+    def retrieve(self, current):
+        packets = []
+        for h, records in self.samples.items():
+            same_regime = [r for r in records if r["context"][KEYS[0]] == current[KEYS[0]]]
+            exact = [r for r in same_regime if all(r["context"][k] == current[k] for k in KEYS)]
+            same_phase = [r for r in same_regime if r["context"][KEYS[1]] == current[KEYS[1]]]
+            def distance(r):
+                a, b = r["context"], current
+                values = [min(5.0, abs(a[k]-b[k])/s) if a[k] is not None and b[k] is not None else 2.0
+                          for k, s in zip(NUMERIC, SCALES)]
+                return float(np.mean(values)) + sum(a[k] != b[k] for k in KEYS[1:])
+            candidates = sorted(same_regime, key=distance)[:4]
+            def stats(rs):
+                if not rs:
+                    return {"n": 0}
+                v = np.array([r["return_pips"] for r in rs])
+                return {"n": len(rs), "up_frequency": float(np.mean(v >= 5)),
+                        "down_frequency": float(np.mean(v <= -5)), "flat_frequency": float(np.mean(np.abs(v) < 5)),
+                        "median_move_pips": float(np.median(v)),
+                        "move_quantiles_10_90": np.quantile(v, [.1, .9]).tolist(),
+                        "median_up_excursion_pips": float(np.median([r["up_excursion_pips"] for r in rs])),
+                        "median_down_excursion_pips": float(np.median([r["down_excursion_pips"] for r in rs]))}
+            packets.append({"horizon_bars": h, "exact_context": stats(exact),
+                            "same_regime_phase": stats(same_phase), "same_regime_baseline": stats(same_regime),
+                            "similar_cases": [{**r, "distance": round(distance(r), 4)} for r in candidates]})
+        return packets
+
+
+SYSTEM_PROMPT = """You are an experimental AUD/JPY trader in a historical simulation, not a live broker.
+Observe, forecast, and manage an entire trade, including revision and exit. Never assume similar markets are identical.
+The observation is at the close of a completed M15 bar. All memory is past evidence, not a causal law.
+Consider similarities AND differences, costs, alternative outcomes, uncertainty and whether to abstain.
+When holding, read the immutable original thesis and subsequent decisions. Compare actual progress to original and latest forecast.
+Do not automatically exit just because a forecast target is reached; reassess extension or invalidation. Do not widen risk.
+Return only a JSON object:
+action: WAIT/BUY/SELL when flat, HOLD/EXIT when holding.
+reason and difference_from_expectation: nonempty explicit explanations, each <=600 characters.
+forecast: {horizon_bars:4 or 8 or 16, up: probability, flat: probability, down: probability, expected_move_pips: signed number}.
+Probabilities sum to 1. Up means midpoint rises >=5 pips at horizon, down falls >=5, flat otherwise.
+For BUY/SELL also give thesis, invalidation, extension_condition (strings <=600 chars) and risk_pips within allowed bounds.
+For HOLD also give updated_expectation (string <=600 chars) and protective_price (null or absolute JPY stop price; tighten only).
+No invented probabilities from small samples; uncertainty is allowed. No promises of profitability.
+Size, hard stop, drawdown and execution are controlled outside you. A WAIT also produces a forecast."""
+
+
+def replay(candles, decide: Callable[[dict], dict], config=None):
+    """Return explicit decision journal, completed trades, and forecast scoring.
+
+    The callback receives only the packet as of that completed bar. No orders.
+    """
+    config = config or ReplayConfig()
+    config.validate()
+    data = prepare_candles(candles)
+    if config.start_index + config.bars > len(data):
+        raise ValueError("Replay range outside research candles")
+    # Truncate before computing context. Existing context features are causal.
+    end = config.start_index + config.bars - 1
+    data = data.iloc[:end + 1].copy()
+    context = build_market_context(data)
+    experience = Experience(data, context)
+    cash = peak = config.initial_cash
+    pos = pending = None
+    trades, journal, forecasts, equity = [], [], [], []
+    recent = deque(maxlen=6)
+    calls = 0
+    stopped = False
+    slip = config.slippage_pips * PIP
+    last = config.start_index - 1
+
+    def price(row, side, when):
+        return float(row[f"{when}_{'bid' if side == 1 else 'ask'}"]) - side * slip
+
+    def close_trade(i, fill, reason):
+        nonlocal pos, cash
+        pnl = (fill - pos["entry_price"]) * pos["side"] * config.units
+        cash += pnl
+        trade = {**pos, "exit_index": i, "exit_bar": data.iloc[i]["timestamp"].isoformat(),
+                 "exit_price": fill, "exit_reason": reason, "pnl_yen": pnl,
+                 "bars_held": i - pos["entry_index"] + 1,
+                 "reflection": {"thesis_outcome": "not automatically established",
+                    "realized_pips": pnl/config.units/PIP,
+                    "best_completed_close_pips": pos["best_close_pips"],
+                    "worst_completed_close_pips": pos["worst_close_pips"],
+                    "last_review": pos["reviews"][-1] if pos["reviews"] else None}}
+        trades.append(trade)
+        journal.append({"bar": trade["exit_bar"], "event": "exit", "reason": reason, "pnl_yen": pnl})
+        pos = None
+
+    for i in range(config.start_index, end + 1):
+        last = i
+        row = data.iloc[i]
+        bar = row["timestamp"].isoformat()
+        known_at = (row["timestamp"] + STEP).isoformat()
+        contiguous = row["timestamp"] - data.iloc[i-1]["timestamp"] == STEP
+        # Orders from previous completed bar execute at next open, never its close.
+        if pos and not contiguous:
+            close_trade(i, price(row, pos["side"], "open"), "gap_exit")
+            pending = None
+        if pending:
+            action = pending["action"]
+            if pos and action == "EXIT":
+                close_trade(i, price(row, pos["side"], "open"), "review_exit")
+            elif not pos and action in ("BUY", "SELL"):
+                side = 1 if action == "BUY" else -1
+                spread = (row["open_ask"] - row["open_bid"]) / PIP
+                gap = abs(row["open_mid"] - data.iloc[i-1]["close_mid"]) / PIP
+                if contiguous and spread <= config.max_spread_pips and gap <= config.max_entry_gap_pips:
+                    entry = float(row["open_ask"] if side == 1 else row["open_bid"]) + side * slip
+                    risk = pending["plan"]["risk_pips"]
+                    if spread + 2*config.slippage_pips < risk and risk * PIP * config.units <= config.max_drawdown_yen - (peak-cash):
+                        stop = entry - side * (risk*PIP - slip)
+                        pos = {"side": side, "entry_index": i, "entry_bar": bar,
+                               "entry_price": entry, "initial_stop": stop, "stop": stop,
+                               "original_decision": pending, "entry_context": pending["observed_context"],
+                               "reviews": [], "best_close_pips": 0.0, "worst_close_pips": 0.0}
+                        journal.append({"bar": bar, "event": "entry", "side": side, "entry_price": entry, "stop": stop})
+                    else:
+                        journal.append({"bar": bar, "event": "entry_rejected", "reason": "risk_budget_or_spread"})
+                else:
+                    journal.append({"bar": bar, "event": "entry_rejected", "reason": "gap_or_spread"})
+            elif pos and action == "HOLD" and pending.get("protective_price") is not None:
+                candidate = pending["protective_price"]
+                side = pos["side"]
+                previous_close = float(data.iloc[i-1]["close_bid" if side == 1 else "close_ask"])
+                if side*(candidate-pos["stop"]) > 0 and side*(previous_close-candidate) > 0:
+                    pos["stop"] = candidate
+            pending = None
+
+        if pos:
+            side = pos["side"]
+            # A gap through a stop fills at the worse open, not the intended stop.
+            trigger = float(row["low_bid" if side == 1 else "high_ask"])
+            opening = float(row["open_bid" if side == 1 else "open_ask"])
+            if side*(trigger-pos["stop"]) <= 0:
+                stop_fill = min(opening, pos["stop"]) if side == 1 else max(opening, pos["stop"])
+                close_trade(i, stop_fill-side*slip, "hard_stop")
+
+        mark = cash
+        if pos:
+            unrealized = (price(row, pos["side"], "close")-pos["entry_price"])*pos["side"]*config.units
+            pips = unrealized/config.units/PIP
+            pos["best_close_pips"] = max(pos["best_close_pips"], pips)
+            pos["worst_close_pips"] = min(pos["worst_close_pips"], pips)
+            mark += unrealized
+        peak = max(peak, mark)
+        if peak-mark >= config.max_drawdown_yen:
+            stopped = True
+        if pos and (stopped or i == end or i-pos["entry_index"]+1 >= config.max_hold_bars or calls >= config.max_calls):
+            # Predetermined time/budget/session limits use a completed-bar exit proxy.
+            reason = "drawdown_limit" if stopped else "replay_end" if i == end else "decision_budget" if calls >= config.max_calls else "max_hold"
+            close_trade(i, price(row, pos["side"], "close"), reason)
+            mark = cash
+        equity.append({"known_at": known_at, "equity_yen": mark})
+        experience.advance(i)
+        for f in forecasts:
+            if f["status"] == "pending" and i == f["index"] + f["forecast"]["horizon_bars"]:
+                if data.iloc[i]["timestamp"] - data.iloc[f["index"]]["timestamp"] != STEP*f["forecast"]["horizon_bars"]:
+                    f["status"] = "gap"
+                    continue
+                actual = (float(row["close_mid"])-f["origin_mid"])/PIP
+                outcome = "up" if actual >= 5 else "down" if actual <= -5 else "flat"
+                f.update(status="scored", actual_pips=actual, outcome=outcome,
+                         known_at=known_at, brier=sum((f["forecast"][k]-int(k==outcome))**2 for k in ("up","flat","down")),
+                         absolute_error_pips=abs(actual-f["forecast"]["expected_move_pips"]))
+        if stopped or calls >= config.max_calls or i == end:
+            break
+        if not pos and ((i-config.start_index) % config.flat_interval or not context.iloc[i]["context_ready"] or context.iloc[i]["market_phase"] == "uncertain"):
+            continue
+        current = _context(context.iloc[i])
+        # The whole original plan is retained; recent revisions are compacted in the packet.
+        position = None if not pos else {**pos, "reviews": pos["reviews"][-6:],
+                    "unrealized_pips": (price(row,pos["side"],"close")-pos["entry_price"])*pos["side"]/PIP}
+        scored = [f for f in forecasts if f["status"] == "scored"]
+        def relation(ctx):
+            return sum(ctx.get(k)==current[k] for k in KEYS)
+        related_trades = sorted(trades, key=lambda t: (-relation(t["entry_context"]), -t["exit_index"]))[:4]
+        similar_forecasts = sorted(scored, key=lambda f: (-relation(f["context"]), -f["index"]))[:4]
+        recent_bars = [{"bar": r["timestamp"].isoformat(), **{k: float(r[k]) for k in ("open_mid","high_mid","low_mid","close_mid")}}
+                       for _,r in data.iloc[max(0,i-15):i+1].iterrows()]
+        packet = {"known_at": known_at, "context": current, "context_ready": bool(context.iloc[i]["context_ready"]),
+                  "current_mid": float(row["close_mid"]), "spread_pips": float((row["close_ask"]-row["close_bid"])/PIP),
+                  "recent_bars": recent_bars, "position": position, "recent_thoughts": list(recent),
+                  "market_experience": experience.retrieve(current),
+                  "related_closed_trades": [{k:v for k,v in t.items() if k!="reviews"} for t in related_trades],
+                  "resolved_forecasts": similar_forecasts, "cash_yen": cash, "equity_yen": mark,
+                  "risk_limits": {"max_risk_pips": config.max_risk_pips, "minimum_risk_pips": max(1.0,config.slippage_pips+0.1),
+                                  "max_spread_pips": config.max_spread_pips, "slippage_pips": config.slippage_pips,
+                                  "max_hold_bars": config.max_hold_bars, "units": config.units},
+                  "evidence_warning": "Matured midpoint observations; nonoverlapping anchors per horizon do not imply independence. Descriptive frequencies, not executable returns."}
+        calls += 1
+        try:
+            decision = validate_decision(decide(packet), pos, config)
+        except Exception as exc:
+            # Do not expose HTTP headers or secrets. Fail closed at next open.
+            journal.append({"known_at": known_at, "event": "decision_error", "error_type": type(exc).__name__})
+            stopped = True
+            if pos:
+                if i+1 <= end:
+                    last = i+1
+                    close_trade(last, price(data.iloc[last], pos["side"], "open"), "decision_error")
+                    equity.append({"known_at": data.iloc[last]["timestamp"].isoformat(), "equity_yen": cash})
+            break
+        decision.update(known_at=known_at, observed_context=current)
+        journal.append({"event": "decision", **decision})
+        recent.append(decision)
+        forecasts.append({"index": i, "known_at_origin": known_at, "context": current,
+                          "origin_mid": float(row["close_mid"]), "forecast": decision["forecast"], "status": "pending"})
+        if pos:
+            pos["reviews"].append(decision)
+        pending = decision
+        # Never open a position when the budget cannot support any subsequent review.
+        if not pos and calls >= config.max_calls and decision["action"] in ("BUY","SELL"):
+            pending = None
+            journal.append({"known_at": known_at, "event": "entry_rejected", "reason": "no_review_budget"})
+
+    # A decision at the call limit must not leave an unmanaged position.
+    if pos:
+        if last < end:
+            last += 1
+            close_trade(last, price(data.iloc[last], pos["side"], "open"), "decision_budget")
+            equity.append({"known_at": data.iloc[last]["timestamp"].isoformat(), "equity_yen": cash})
+        else:
+            close_trade(last, price(data.iloc[last], pos["side"], "close"), "replay_end")
+    scored = [f for f in forecasts if f["status"] == "scored"]
+    peak_mark = config.initial_cash
+    drawdown = 0.0
+    for point in equity:
+        peak_mark = max(peak_mark, point["equity_yen"])
+        drawdown = min(drawdown, point["equity_yen"]-peak_mark)
+    return {"policy": POLICY, "config": asdict(config), "calls": calls, "stopped": stopped,
+            "processed_through_bar": data.iloc[last]["timestamp"].isoformat(),
+            "metrics": {"trades": len(trades), "pnl_yen": cash-config.initial_cash, "max_close_drawdown_yen": drawdown,
+                        "scored_forecasts": len(scored), "mean_brier": float(np.mean([f["brier"] for f in scored])) if scored else None,
+                        "mean_absolute_error_pips": float(np.mean([f["absolute_error_pips"] for f in scored])) if scored else None},
+            "journal": journal, "trades": trades, "forecasts": forecasts, "equity": equity}
+
+
+def smoke_decision(packet):
+    """Deterministic plumbing check, not a trading strategy or training evidence."""
+    action = "WAIT"
+    if packet["position"]:
+        action = "EXIT" if len(packet["position"]["reviews"]) >= 2 else "HOLD"
+    elif packet["context_ready"] and packet["context"]["market_regime"] in ("up", "down"):
+        action = "BUY" if packet["context"]["market_regime"] == "up" else "SELL"
+    return {"action": action, "reason": "Synthetic smoke decision only",
+            "difference_from_expectation": "Test chronological review", "forecast": {
+                "horizon_bars": 4, "up": .33, "flat": .34, "down": .33, "expected_move_pips": 0},
+            "thesis": "Synthetic test", "invalidation": "Synthetic test", "extension_condition": "Synthetic test",
+            "risk_pips": min(8.0, packet["risk_limits"]["max_risk_pips"]),
+            "updated_expectation": "Test holding continuity", "protective_price": None}

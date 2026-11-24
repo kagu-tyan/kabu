@@ -1,0 +1,27 @@
+# Stateful trader brain — research replay v1
+
+This is a separate research-only path alongside autonomous strategy generation. It is NOT live trading or a validated profitable system.
+
+## Run
+
+From the project root in PowerShell, first run pytest. Offline plumbing test (no API key required):
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_trader_replay.py --split-manifest data/processed/AUDJPY/research_partitions/manifest.json
+```
+
+After reviewing the journal, explicitly opt into a small paid model experiment:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_trader_replay.py --split-manifest data/processed/AUDJPY/research_partitions/manifest.json --use-llm --max-api-calls 12
+```
+
+Uses the existing model/environment configuration. Maximum attempted calls is bounded; monetary cost is not hard-capped. The smoke path is artificial, never evidence of profitability. Output is saved under research/trader_replays or research/trader_replay_smoke. Existing autonomous strategy records are unchanged.
+
+## State and chronology
+
+Only research candles are replayed. At completed M15 bar close, compute causal context; mature prior observations at 4/8/16 bars, using non-overlapping anchors per horizon. Retrieve same-context statistics, same-regime comparison and four feature-similar historical cases per horizon. These are descriptive outcomes, not independent samples or calibrated odds. The model sees recent price history, differences, previous thoughts, original entry thesis, invalidation, extension condition, position progress, and related completed trades/forecasts from the same run. Forecasts are made even when waiting and scored only after their horizon matures. A fixed 5-pip threshold defines up/down/flat. Brier score is multiclass sum of squared probability errors (lower better), not proof of edge.
+
+Flat decisions are spaced; holding decisions happen on each completed candle. HOLD is distinct from WAIT and EXIT. Execution uses next open, bid/ask and configured slippage. Hard stop checks executable OHLC, worsened open fill on gaps; stop cannot loosen. Independent exposure, spread, entry-gap, drawdown, holding time and call limits apply. No new entry without budget for a review. Predetermined replay/holding/budget exits use close proxies; gap/data/invalid-decision exits are conservative proxies, not exact tick execution. M15 cannot resolve all intrabar paths; losses may exceed limits on gaps. No margin, swap, commissions or live execution model. Cash sizing is fixed. No guarantee of safe exits.
+
+The durable journal records explicit decision rationales, predictions, immutable original plan, reviews, outcomes and numerical reflection. This is not private model reasoning or neural weight training. Memory retrieval is online inside one replay; cross-run knowledge promotion and verified research conclusions are not yet implemented. Do not load later-run records into earlier replay windows. Next stage: autonomous market-behavior hypothesis testing with matched baselines, chronological replication and uncertainty; persistent time-indexed verified knowledge; retrospective GPT reflection with evidence; fixed-plan comparison and untouched forward evaluation. Selection/final partitions remain excluded from model prompts.

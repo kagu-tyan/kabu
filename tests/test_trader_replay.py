@@ -74,3 +74,14 @@ def test_invalid_action_and_call_budget():
     assert result["stopped"] and result["calls"] == 1 and not result["trades"]
     result = replay(candles(), smoke_decision, ReplayConfig(start_index=550,bars=5,max_calls=1))
     assert result["calls"] == 1 and not result["trades"]
+
+
+def test_forecast_matures_even_after_call_limit():
+    def decide(p):
+        raw = smoke_decision(p)
+        raw["action"] = "WAIT"
+        return raw
+    result = replay(candles(), decide, ReplayConfig(start_index=550,bars=8,max_calls=1))
+    assert result["calls"] == 1
+    assert result["forecasts"][0]["status"] == "scored"
+    assert result["metrics"]["scored_forecasts"] == 1

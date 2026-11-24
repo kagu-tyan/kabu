@@ -54,6 +54,8 @@ class ReplayConfig:
                 raise ValueError(f"Invalid {name}")
         if not math.isfinite(self.slippage_pips) or not 0 <= self.slippage_pips < self.max_risk_pips:
             raise ValueError("Invalid slippage")
+        if self.max_risk_pips < max(1.0, self.slippage_pips + 0.1):
+            raise ValueError("Risk ceiling below permitted minimum")
 
 
 def _number(value, low, high):
@@ -258,6 +260,9 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
         if pos and not contiguous:
             close_trade(i, price(row, pos["side"], "open"), "gap_exit")
             pending = None
+        if pos and calls >= config.max_calls and (not pending or pending["action"] != "EXIT"):
+            close_trade(i, price(row, pos["side"], "open"), "decision_budget")
+            pending = None
         if pending:
             action = pending["action"]
             if pos and action == "EXIT":
@@ -307,9 +312,9 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
         peak = max(peak, mark)
         if peak-mark >= config.max_drawdown_yen:
             stopped = True
-        if pos and (stopped or i == end or i-pos["entry_index"]+1 >= config.max_hold_bars or calls >= config.max_calls):
-            # Predetermined time/budget/session limits use a completed-bar exit proxy.
-            reason = "drawdown_limit" if stopped else "replay_end" if i == end else "decision_budget" if calls >= config.max_calls else "max_hold"
+        if pos and (stopped or i == end or i-pos["entry_index"]+1 >= config.max_hold_bars):
+            # Predetermined time/session limits use a completed-bar exit proxy.
+            reason = "drawdown_limit" if stopped else "replay_end" if i == end else "max_hold"
             close_trade(i, price(row, pos["side"], "close"), reason)
             mark = cash
         equity.append({"known_at": known_at, "equity_yen": mark})
@@ -324,14 +329,20 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
                 f.update(status="scored", actual_pips=actual, outcome=outcome,
                          known_at=known_at, brier=sum((f["forecast"][k]-int(k==outcome))**2 for k in ("up","flat","down")),
                          absolute_error_pips=abs(actual-f["forecast"]["expected_move_pips"]))
-        if stopped or calls >= config.max_calls or i == end:
+        if stopped or i == end:
             break
+        if calls >= config.max_calls:
+            # Continue observing until replay end to score outstanding forecasts.
+            continue
         if not pos and ((i-config.start_index) % config.flat_interval or not context.iloc[i]["context_ready"] or context.iloc[i]["market_phase"] == "uncertain"):
             continue
         current = _context(context.iloc[i])
         # The whole original plan is retained; recent revisions are compacted in the packet.
         position = None if not pos else {**pos, "reviews": pos["reviews"][-6:],
-                    "unrealized_pips": (price(row,pos["side"],"close")-pos["entry_price"])*pos["side"]/PIP}
+                    "unrealized_pips": (price(row,pos["side"],"close")-pos["entry_price"])*pos["side"]/PIP,
+                    "bars_held": i-pos["entry_index"]+1,
+                    "midpoint_move_since_original_forecast_pips": (float(row["close_mid"])-pos["original_decision"]["origin_mid"])/PIP,
+                    "bars_since_original_forecast": i-pos["original_decision"]["origin_index"]}
         scored = [f for f in forecasts if f["status"] == "scored"]
         def relation(ctx):
             return sum(ctx.get(k)==current[k] for k in KEYS)
@@ -362,7 +373,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
                     close_trade(last, price(data.iloc[last], pos["side"], "open"), "decision_error")
                     equity.append({"known_at": data.iloc[last]["timestamp"].isoformat(), "equity_yen": cash})
             break
-        decision.update(known_at=known_at, observed_context=current)
+        decision.update(known_at=known_at, observed_context=current, origin_mid=float(row["close_mid"]), origin_index=i)
         journal.append({"event": "decision", **decision})
         recent.append(decision)
         forecasts.append({"index": i, "known_at_origin": known_at, "context": current,

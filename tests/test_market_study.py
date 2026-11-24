@@ -57,3 +57,74 @@ def test_study_serializes_even_without_matches():
     result = study(sample())
     assert len(result["results"]) == 9
     json.dumps(result, allow_nan=False)
+
+
+def test_all_anchors_contains_primary_and_distributions():
+    d = sample()
+    for h in HORIZONS:
+        all_rows = observations(d, h, all_anchors=True)
+        primary = observations(d, h)
+        assert len(all_rows) >= len(primary)
+        pd.testing.assert_frame_equal(primary, all_rows.loc[all_rows["origin_index"] % (h+1) == 0].reset_index(drop=True))
+    from fxai.research.market_study import summarize
+    summary = summarize(observations(d, 4, all_anchors=True))
+    q = summary["distribution"]["return_pips"]
+    assert q["0.1"] <= q["0.5"] <= q["0.9"]
+    assert summary["distribution"]["up_excursion_pips"]["0.1"] >= 0
+
+
+def test_memory_snapshot_ignores_future_and_requires_support():
+    from fxai.research.market_study import build_memory
+    d = sample()
+    original = build_memory(d, 800)
+    changed = d.copy()
+    for col in changed.columns:
+        if col != "timestamp":
+            changed.loc[800:, col] += 1.0
+    assert original == build_memory(changed, 800)
+    assert original["known_at"] == (d.iloc[799]["timestamp"]+pd.Timedelta(minutes=15)).isoformat()
+    assert not original["records"]  # less than four months of support
+
+
+def test_memory_recall_only_applicable_and_no_future():
+    from fxai.research.market_study import recall_memory
+    known = "2024-06-01T00:00:00+00:00"
+    snapshot = {"known_at": known, "records": [
+        {"hypothesis": h, "known_at": known} for h in ("break_low", "strong_momentum", "shallow_rebound")]}
+    ctx = {"market_regime": "mixed", "regime_volatility": "normal", "momentum_4": -2.1, "rebound_atr": 0.6}
+    result = recall_memory(snapshot, ctx, break_low=True, continuous_lookback=True, known_at=known)
+    assert [r["hypothesis"] for r in result] == ["break_low", "strong_momentum"]
+    assert not recall_memory(snapshot, ctx, break_low=False, continuous_lookback=True, known_at=known)
+    assert not recall_memory(snapshot, ctx, break_low=True, continuous_lookback=False, known_at=known)
+    with pytest.raises(ValueError, match="Future"):
+        recall_memory(snapshot, ctx, break_low=True, continuous_lookback=True, known_at="2024-05-01T00:00:00+00:00")
+
+
+def test_evidence_screen_rejects_reversal_and_low_support():
+    from copy import deepcopy
+    from fxai.research.market_study import evidence_status
+    p = {"matched_event_n": 40, "matched_control_n": 30, "event": {"n": 50},
+         "matched": {"difference": {"down": .1, "return_pips": -2}},
+         "monthly": [{"down_frequency_difference": .1, "return_difference_pips": -2} for _ in range(5)]}
+    primary = {"earlier": deepcopy(p), "later": deepcopy(p)}
+    sensitivity = deepcopy(primary)
+    assert evidence_status(primary, sensitivity)["status"] == "provisional_replicated_association"
+    sensitivity["later"]["matched"]["difference"]["return_pips"] = 1
+    assert evidence_status(primary, sensitivity)["status"] == "not_promoted"
+    primary["later"]["matched_event_n"] = 5
+    assert any("insufficient_support" in x for x in evidence_status(primary, sensitivity)["reasons"])
+
+
+def test_replay_memory_opt_in_uses_frozen_cutoff():
+    from fxai.research.trader_replay import replay, ReplayConfig, smoke_decision
+    packets = []
+    def decide(packet):
+        packets.append(packet)
+        raw = smoke_decision(packet)
+        raw["action"] = "WAIT"
+        return raw
+    d = sample()
+    result = replay(d, decide, ReplayConfig(start_index=800, bars=12, max_calls=3, study_memory=True))
+    assert result["market_study_snapshot"]["cutoff_index_exclusive"] == 800
+    assert result["market_study_snapshot"]["records"] == []
+    assert all("market_study_memory" in p and not p["market_study_memory"] for p in packets)

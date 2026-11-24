@@ -16,7 +16,7 @@ import pandas as pd
 
 from fxai.research.market_context import build_market_context
 
-POLICY = "trader_replay_v6"
+POLICY = "trader_replay_v7"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
@@ -45,8 +45,11 @@ class ReplayConfig:
     max_drawdown_yen: float = 2000.0
     forecast_horizon: int | None = None
     max_reflection_calls: int = 0
+    study_memory: bool = False
 
     def validate(self):
+        if type(self.study_memory) is not bool:
+            raise ValueError("Invalid study memory flag")
         if type(self.max_reflection_calls) is not int or not 0 <= self.max_reflection_calls <= 100:
             raise ValueError("Invalid reflection call budget")
         if self.forecast_horizon is not None and (type(self.forecast_horizon) is not int or self.forecast_horizon not in HORIZONS):
@@ -314,6 +317,7 @@ Use recent_completed_move_pips_by_bars and context_change to assess changes; do 
 Explain what evidence changed your expectation, or why retaining it is justified. Never mechanically chase recent errors.
 Use past market experience as evidence, not certainty. WAIT is valid; never force a trade to demonstrate learning.
 If completed trade self-reviews are supplied, consider their conditional lessons and uncertainty alongside current evidence. They are unverified hypotheses, not mandatory trading rules.
+If market_study_memory is supplied, treat it as a frozen historical research snapshot, not a calibrated probability for the current event. Consider absolute frequencies, distribution, adverse excursions, horizon, sample support and differences from the present situation. Never force a trade from a provisional association.
 A decision to WAIT is separate from a directional forecast: a market can be more likely to fall yet offer no worthwhile entry.
 Compare current historical frequencies and observed changes before estimating probabilities and signed expected_move_pips.
 Do not reuse prior probabilities simply because the prior action was WAIT. Keeping a forecast unchanged is valid if supported by evidence.
@@ -372,6 +376,10 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     end = config.start_index + config.bars - 1
     data = data.iloc[:end + 1].copy()
     context = build_market_context(data)
+    study_snapshot = None
+    if config.study_memory:
+        from fxai.research.market_study import build_memory, recall_memory
+        study_snapshot = build_memory(data, config.start_index)
     experience = Experience(data, context)
     cash = peak = config.initial_cash
     pos = pending = None
@@ -590,6 +598,14 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                                   "max_spread_pips": config.max_spread_pips, "slippage_pips": config.slippage_pips,
                                   "max_hold_bars": config.max_hold_bars, "units": config.units},
                   "evidence_warning": "Matured midpoint observations; nonoverlapping anchors per horizon do not imply independence. Descriptive frequencies, not executable returns."}
+        if study_snapshot is not None:
+            continuous = i >= 95 and data["timestamp"].iloc[i-95:i+1].diff().iloc[1:].eq(STEP).all()
+            # Match using original unrounded features, not rounded packet values.
+            state = context.iloc[i]
+            packet["market_study_memory"] = recall_memory(
+                study_snapshot, state, break_low=bool(state["break_low"]),
+                continuous_lookback=bool(continuous and state["context_ready"]), known_at=known_at)
+            packet["market_study_warning"] = study_snapshot["warning"]
         calls += 1
         stage = "model_request"
         try:
@@ -622,6 +638,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         benchmarks = forecast_benchmarks(packet["market_experience"], decision["forecast"]["horizon_bars"])
         journal.append({"event": "decision", **decision, "forecast_feedback": feedback,
                         "context_change": context_change, "forecast_benchmarks": benchmarks,
+                        **({"market_study_memory": packet["market_study_memory"]} if study_snapshot is not None else {}),
                         "market_experience_summary": [
                             {k: v for k, v in p.items() if k != "similar_cases"}
                             for p in packet["market_experience"]]})
@@ -654,6 +671,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     return {"policy": POLICY, "config": asdict(config), "calls": calls, "stopped": stopped,
             "processed_through_bar": data.iloc[last]["timestamp"].isoformat(),
             "decision_gate": decision_gate,
+            "market_study_snapshot": study_snapshot,
             "reflection_calls": reflection_attempts,
             "completed_self_reviews": sum("self_review" in t for t in trades),
             "metrics": {"trades": len(trades), "pnl_yen": cash-config.initial_cash, "max_close_drawdown_yen": drawdown,

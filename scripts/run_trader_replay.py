@@ -20,6 +20,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--split-manifest", type=Path, required=True)
     p.add_argument("--start-index", type=int, default=2000)
+    p.add_argument("--study-memory", action="store_true", help="Build frozen research memory from candles before the replay start.")
     p.add_argument("--bars", type=int, default=48)
     p.add_argument("--max-api-calls", type=int, default=12)
     p.add_argument("--max-reflection-calls", type=int, default=0,
@@ -43,7 +44,8 @@ def main():
     paths = load_partition_manifest(a.split_manifest)
     source = paths["research_candles"]
     config = ReplayConfig(start_index=a.start_index, bars=a.bars, max_calls=a.max_api_calls,
-                          forecast_horizon=a.forecast_horizon, max_reflection_calls=a.max_reflection_calls)
+                          forecast_horizon=a.forecast_horizon, max_reflection_calls=a.max_reflection_calls,
+                          study_memory=a.study_memory)
     usage = []
     model_settings = None
     reflect = None
@@ -91,6 +93,10 @@ def main():
         print("No decision attempted; inspect scheduled bars and context readiness. This is not a model WAIT.")
     print(f"Decisions attempted: {result['calls']}; stopped: {result['stopped']}; mode: {result['mode']}")
     print(f"Reflection attempts: {result['reflection_calls']}; completed: {result['completed_self_reviews']}")
+    if result["market_study_snapshot"] is not None:
+        snapshot = result["market_study_snapshot"]
+        recalled = sum(bool(e.get("market_study_memory")) for e in result["journal"] if e["event"] == "decision")
+        print(f"Study memory: cutoff={snapshot['known_at']}; records={len(snapshot['records'])}; decisions with recall={recalled}")
     print(f"Saved: {dest}")
     return 1 if any(e["event"]=="decision_error" for e in result["journal"]) else 0
 

@@ -1,4 +1,4 @@
-# Stateful trader brain — research replay v6
+# Stateful trader brain — research replay v7
 
 This is a separate research-only path alongside autonomous strategy generation. It is NOT live trading or a validated profitable system.
 
@@ -58,3 +58,8 @@ A ready mixed regime / uncertain phase is a valid observation, not missing data.
 ## Post-trade self-review v6
 
 Opt in with --max-reflection-calls 2 alongside --use-llm. This is a separate attempted-call budget, in addition to the decision budget; no monetary cap. A completed trade can trigger a second model request that reviews entry, management, exit, forecast errors, a conditional lesson, applicability, uncertainty and a falsifiable hypothesis. The review sees the actual simulated fill, original plan, preceding decisions, reviews, actually applied stop history and up to eight forecasts resolved by the exit candle's open. No exit-bar OHLC or post-exit prices are provided. Its conservative availability timestamp is the exit candle's close. The journal stores the evidence and validated review; subsequent decisions see up to three recent reviews and related trades. Reviews are explicitly unverified hypotheses, not automatic rules. Failure is logged without raw exceptions and does not undo a fill or alter the execution safety rules. The model request settings are shared with decisions; usage entries distinguish purposes. Existing replay records are not automatically loaded, and there is no cross-run memory promotion or model weight training. A separate chronological knowledge validation and persistence stage is still needed. This is not evidence of profit or learning effectiveness.
+
+
+## V7 optional frozen study memory
+
+See docs/market_study.md. --study-memory rebuilds a causal, pre-start research snapshot and records the recalled associations in each decision journal. It does not read full-period reports or prior trade journals. No model calls are needed to build it. The snapshot is provisional and frozen for the run; no automatic promotion to trading rules. The default does not build a snapshot. Prompt wording changes, so v6 and v7 are not identical model experiments.

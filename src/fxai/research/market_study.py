@@ -11,7 +11,8 @@ import pandas as pd
 from fxai.research.market_context import build_market_context
 from fxai.research.trader_replay import prepare_candles, PIP, STEP
 
-POLICY = "range_break_study_v1"
+POLICY = "range_break_study_v2"
+MEMORY_POLICY = "market_study_memory_v1"
 HORIZONS = (4, 8, 16)
 SPLIT = pd.Timestamp("2024-01-01", tz="UTC")
 MATCH = ["month", "market_regime", "regime_volatility", "session"]
@@ -24,7 +25,7 @@ METRICS = ("return_pips", "down", "up", "flat", "down_excursion_pips",
            "up_excursion_pips")
 
 
-def observations(candles, horizon):
+def observations(candles, horizon, *, all_anchors=False):
     if horizon not in HORIZONS:
         raise ValueError("Unsupported horizon")
     data = prepare_candles(candles)
@@ -41,7 +42,7 @@ def observations(candles, horizon):
                 & np.isfinite(ctx[["momentum_4", "rebound_atr"]]).all(axis=1)
                 & ctx["market_regime"].isin(["range", "mixed"])
                 & ctx["regime_volatility"].isin(["low", "normal", "high"])
-                & (np.arange(len(data)) % (horizon+1) == 0)
+                & (all_anchors | (np.arange(len(data)) % (horizon+1) == 0))
                 & ((known < SPLIT) == (mature < SPLIT)))
     out = ctx.loc[eligible, ["market_regime", "regime_volatility", "momentum_4", "rebound_atr", "break_low"]].copy()
     out["origin_index"] = out.index
@@ -72,8 +73,11 @@ def summarize(frame):
     if frame.empty:
         return {"n": 0}
     proxy = frame["short_proxy_pips"].dropna()
+    def quantiles(column):
+        return {str(q): float(frame[column].quantile(q)) for q in (0.1, 0.25, 0.5, 0.75, 0.9)}
     return {"n": len(frame), **{k: float(frame[k].mean()) for k in METRICS},
             "median_return_pips": float(frame["return_pips"].median()),
+            "distribution": {k: quantiles(k) for k in ("return_pips", "down_excursion_pips", "up_excursion_pips")},
             "short_proxy_n": len(proxy),
             "short_proxy_mean_pips": float(proxy.mean()) if len(proxy) else None}
 
@@ -88,10 +92,12 @@ def compare(frame, parent, event):
     events = pool.loc[pool[event]]
     controls = pool.loc[~pool[event]]
     strata = []
+    matched_event_frames = []
     for key, group in pool.groupby(MATCH, sort=True):
         a, b = group.loc[group[event]], group.loc[~group[event]]
         if a.empty or b.empty:
             continue
+        matched_event_frames.append(a)
         sa, sb = summarize(a), summarize(b)
         strata.append({"month": key[0], "regime": key[1], "volatility": key[2],
                        "session": int(key[3]), "event": sa, "control": sb})
@@ -115,23 +121,101 @@ def compare(frame, parent, event):
     return {"event": summarize(events), "control": summarize(controls),
             "matched_event_n": n, "matched_control_n": sum(g["control"]["n"] for g in strata),
             "unmatched_event_n": len(events)-n, "matched": matched, "monthly": monthly,
+            "matched_event_distribution": summarize(pd.concat(matched_event_frames)) if n else {"n": 0},
             "support": "limited" if n < 20 or len(monthly) < 4 else "descriptive_only",
             "strata": strata}
+
+
+def _compact_period(period):
+    return {k: v for k, v in period.items() if k != "strata"}
+
+
+def evidence_status(primary, sensitivity):
+    """Conservative heuristic, not a significance test or verified knowledge."""
+    reasons = []
+    for label, periods in (("grid", primary), ("all_anchors", sensitivity)):
+        for name, p in periods.items():
+            m = p["matched"]
+            tag = label + ":" + name
+            if (p["matched_event_n"] < 20 or p["matched_control_n"] < 20
+                    or len(p["monthly"]) < 4
+                    or p["matched_event_n"] < 0.5*p["event"]["n"]):
+                reasons.append(tag + ":insufficient_support")
+                continue
+            if not m or not (m["difference"]["down"] > 0 and m["difference"]["return_pips"] < 0):
+                reasons.append(tag + ":direction_not_replicated")
+                continue
+            stable = sum(x["down_frequency_difference"] > 0 and x["return_difference_pips"] < 0
+                         for x in p["monthly"])
+            if stable <= len(p["monthly"])/2:
+                reasons.append(tag + ":monthly_inconsistency")
+    return {"status": "provisional_replicated_association" if not reasons else "not_promoted",
+            "reasons": reasons}
 
 
 def study(candles):
     results = []
     for h in HORIZONS:
-        frame = observations(candles, h)
+        full = observations(candles, h, all_anchors=True)
+        frame = full.loc[full["origin_index"] % (h+1) == 0]
         for name, parent, event in HYPOTHESES:
             periods = {p: compare(frame.loc[frame["period"].eq(p)], parent, event)
                        for p in ("earlier", "later")}
-            # No automatic promotion: both periods are research data.
-            results.append({"hypothesis": name, "parent": parent, "horizon_bars": h, "periods": periods})
+            sensitivity = {p: compare(full.loc[full["period"].eq(p)], parent, event)
+                           for p in ("earlier", "later")}
+            results.append({"hypothesis": name, "parent": parent, "horizon_bars": h, "periods": periods,
+                            "all_anchor_sensitivity": {p: _compact_period(v) for p,v in sensitivity.items()},
+                            "evidence": evidence_status(periods, sensitivity)})
     return {"policy": POLICY, "split_known_at": SPLIT.isoformat(),
             "thresholds": {"break_low_lookback": 16, "momentum_4_atr_max": -2.0,
                            "rebound_atr_max": 0.5, "direction_threshold_pips": 5.0,
                            "short_proxy_slippage_each_pips": 0.2},
-            "sampling": "fixed index grid stride horizon+1; continuous 96-bar lookback and complete future path; no split-crossing outcomes",
-            "warning": "Descriptive matched associations, not causal effects, calibrated odds, independent samples or proven profit. No stop, margin, commission or swap in short proxy. No selection/final data or automatic knowledge promotion.",
+            "sampling": "primary fixed grid stride horizon+1; all eligible anchors as overlapping sensitivity, not independent additional samples; continuous 96-bar lookback and complete future path; no split-crossing outcomes",
+            "warning": "Descriptive matched associations, not causal effects, calibrated odds, independent samples or proven profit. No stop, margin, commission or swap in short proxy. No selection/final data. Provisional replication is a heuristic, not a validated trading rule.",
             "results": results}
+
+
+def build_memory(candles, start_index):
+    """Frozen as-of snapshot; never consume a full-period report in an early replay."""
+    data = prepare_candles(candles)
+    if type(start_index) is not int or not 0 < start_index < len(data):
+        raise ValueError("Invalid memory cutoff index")
+    prefix = data.iloc[:start_index].copy()
+    cutoff = (prefix.iloc[-1]["timestamp"] + STEP).isoformat()
+    report = study(prefix)
+    records = []
+    for row in report["results"]:
+        if row["evidence"]["status"] != "provisional_replicated_association":
+            continue
+        records.append({
+            "hypothesis": row["hypothesis"], "horizon_bars": row["horizon_bars"],
+            "status": row["evidence"]["status"], "known_at": cutoff,
+            "periods": {name: {"matched_event_n": p["matched_event_n"],
+                                "matched_control_n": p["matched_control_n"],
+                                "matched_months": len(p["monthly"]),
+                                "matched": p["matched"],
+                                "matched_event_distribution": p["matched_event_distribution"]}
+                        for name, p in row["periods"].items()},
+        })
+    return {"policy": MEMORY_POLICY, "study_policy": POLICY, "known_at": cutoff,
+            "cutoff_index_exclusive": start_index, "thresholds": report["thresholds"],
+            "records": records,
+            "screening": [{"hypothesis": r["hypothesis"], "horizon_bars": r["horizon_bars"], **r["evidence"]}
+                          for r in report["results"]],
+            "warning": "Research-only provisional associations. Thresholds chosen after inspecting prior replay; not a holdout. Frozen before this replay. No automatic trading rule."}
+
+
+def recall_memory(snapshot, current, *, break_low, continuous_lookback, known_at):
+    if pd.Timestamp(snapshot["known_at"]) > pd.Timestamp(known_at):
+        raise ValueError("Future study memory")
+    if not continuous_lookback or current.get("market_regime") not in ("range", "mixed") or current.get("regime_volatility") not in ("low", "normal", "high") or not break_low:
+        return []
+    m, r = current.get("momentum_4"), current.get("rebound_atr")
+    strong = m is not None and m <= -2.0
+    applicable = {"break_low"}
+    if strong:
+        applicable.add("strong_momentum")
+        if r is not None and r <= 0.5:
+            applicable.add("shallow_rebound")
+    return [record for record in snapshot["records"]
+            if record["hypothesis"] in applicable and pd.Timestamp(record["known_at"]) <= pd.Timestamp(known_at)]

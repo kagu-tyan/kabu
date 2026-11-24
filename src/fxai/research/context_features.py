@@ -1,10 +1,13 @@
 """Versioned, causal numerical representation of market context for strategy research."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
-from fxai.research.market_context import build_market_context
+from fxai.research.market_context import build_market_context, summarize_outcomes
 
 CONTEXT_POLICY = "context_v1"
 REGIMES = ("up", "down", "range", "transition_candidate", "mixed")
@@ -54,3 +57,27 @@ def gate_signals(signals: pd.DataFrame, features: pd.DataFrame) -> pd.DataFrame:
     output.loc[~allowed, "reason"] = "WAIT: market context not ready or unclear"
     output["context_blocked"] = blocked
     return output
+
+
+def training_context_evidence(paths: list[Path]) -> str:
+    """Summarize research-only outcomes, never selection or final candles."""
+    summaries = [summarize_outcomes(pd.read_parquet(path)) for path in paths]
+    if not summaries:
+        return "No training context evidence."
+    sample = pd.concat(summaries, ignore_index=True)
+    if sample.empty:
+        return "No eligible training contexts."
+    keys = ["market_regime", "market_phase", "regime_volatility"]
+    measures = ["up_frequency", "down_frequency", "flat_frequency", "mean_return_pips"]
+    for column in measures:
+        sample[column] *= sample["observations"]
+    grouped = sample.groupby(keys)[["observations", *measures]].sum().reset_index()
+    for column in measures:
+        grouped[column] /= grouped["observations"]
+    eligible = grouped.loc[grouped["observations"].ge(100)].sort_values("observations", ascending=False)
+    return json.dumps({
+        "definition": "8 contiguous M15 bars ahead, midpoint move >=5 pips up or down. Overlapping labels are dependent; this is not PnL.",
+        "total_observations": int(grouped["observations"].sum()),
+        "groups": eligible.head(16).round(4).to_dict(orient="records"),
+        "note": "Groups selected by support, not return; small groups omitted. Compare out of sample before use.",
+    }, ensure_ascii=False, allow_nan=False)

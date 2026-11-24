@@ -34,6 +34,7 @@ def build_research_prompt(
     autonomous_dir: Path,
     research_candles_paths: list[Path],
     feature_columns: list[str],
+    context_evidence: str = "Not computed.",
 ) -> str:
     history = _history_summary(summary_path, detail_path, research_candles_paths)
     autonomous_history = _autonomous_history(autonomous_dir, research_candles_paths)
@@ -60,6 +61,9 @@ Current research history, excluding the validation candle file:
 
 Previous autonomous LLM attempts:
 {autonomous_history}
+
+Training-only descriptive market-context evidence (not trading returns or calibrated probabilities):
+{context_evidence}
 
 Available executable feature columns:
 {", ".join(feature_columns)}

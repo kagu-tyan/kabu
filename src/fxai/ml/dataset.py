@@ -18,8 +18,28 @@ def build_feature_dataset(
     if threshold_pips <= 0:
         raise ValueError("threshold_pips must be positive")
 
-    data = candles.copy().sort_values("timestamp").reset_index(drop=True)
+    features = build_feature_frame(candles, instrument)
+    data = candles.copy()
     data["timestamp"] = pd.to_datetime(data["timestamp"], utc=True)
+    close = data.sort_values("timestamp").reset_index(drop=True)["close_mid"].astype(float)
+    future_close = close.shift(-horizon_bars)
+    future_return_pips = (future_close - close) / instrument.pip_size
+    features["future_return_pips"] = future_return_pips
+    features["target"] = 0
+    features.loc[future_return_pips >= threshold_pips, "target"] = 1
+    features.loc[future_return_pips <= -threshold_pips, "target"] = -1
+
+    return features.dropna().reset_index(drop=True)
+
+
+
+def build_feature_frame(candles: pd.DataFrame, instrument: Instrument) -> pd.DataFrame:
+    """Causal features only; retain the full timeline, including the latest completed bar."""
+    data = candles.copy()
+    data["timestamp"] = pd.to_datetime(data["timestamp"], utc=True)
+    data = data.sort_values("timestamp").reset_index(drop=True)
+    if data["timestamp"].isna().any() or data["timestamp"].duplicated().any():
+        raise ValueError("Invalid or duplicate candle timestamps")
 
     features = pd.DataFrame({"timestamp": data["timestamp"]})
     close = data["close_mid"].astype(float)
@@ -67,14 +87,7 @@ def build_feature_dataset(
     features["hour_utc"] = data["timestamp"].dt.hour
     features["day_of_week"] = data["timestamp"].dt.dayofweek
 
-    future_close = close.shift(-horizon_bars)
-    future_return_pips = (future_close - close) / instrument.pip_size
-    features["future_return_pips"] = future_return_pips
-    features["target"] = 0
-    features.loc[future_return_pips >= threshold_pips, "target"] = 1
-    features.loc[future_return_pips <= -threshold_pips, "target"] = -1
-
-    return features.dropna().reset_index(drop=True)
+    return features.replace([np.inf, -np.inf], np.nan)
 
 
 def _rsi(close: pd.Series, window: int) -> pd.Series:

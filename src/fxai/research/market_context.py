@@ -8,7 +8,9 @@ from fxai.research.market_regime import classify_market_regime
 
 
 def build_market_context(candles: pd.DataFrame) -> pd.DataFrame:
-    data = candles.sort_values("timestamp").reset_index(drop=True)
+    data = candles.copy()
+    data["timestamp"] = pd.to_datetime(data["timestamp"], utc=True)
+    data = data.sort_values("timestamp").reset_index(drop=True)
     result = classify_market_regime(data)
     c, o, h, l = (data[f"{name}_mid"].astype(float) for name in ("close", "open", "high", "low"))
     if not np.isfinite(o).all() or ((h < pd.concat([c, o], axis=1).max(axis=1)) | (l > pd.concat([c, o], axis=1).min(axis=1))).any():
@@ -23,7 +25,7 @@ def build_market_context(candles: pd.DataFrame) -> pd.DataFrame:
     result["lower_wick_ratio"] = ((pd.concat([c,o], axis=1).min(axis=1)-l)/span).rolling(8).mean()
     for n in (4,16,96):
         result[f"momentum_{n}"] = c.diff(n)/atr
-        result[f"momentum_change_{n}"] = result[f"momentum_{n}"].diff(4)
+        result[f"momentum_change_{n}"] = c.diff(n).diff(4)/atr
     delta = c.diff()
     gain = delta.clip(lower=0).rolling(14).mean()
     loss = (-delta.clip(upper=0)).rolling(14).mean()
@@ -48,15 +50,17 @@ def build_market_context(candles: pd.DataFrame) -> pd.DataFrame:
         active = direction.eq(trend) & m.notna() & change.notna()
         aligned = sign*m
         acceleration = sign*change
-        phase.loc[active & aligned.lt(0)] = "countertrend"
-        phase.loc[active & aligned.ge(0) & acceleration.lt(0)] = "weakening"
-        phase.loc[active & aligned.ge(0) & acceleration.ge(0)] = "continuation"
-        phase.loc[active & aligned.gt(0) & (sign*m.shift(4)).lt(0)] = "resumption_candidate"
+        # Provisional ATR deadband; calibrate only on training data.
+        phase.loc[active & aligned.lt(-0.25)] = "countertrend"
+        phase.loc[active & aligned.ge(-0.25) & (aligned.le(0.25) | acceleration.lt(-0.25))] = "weakening"
+        phase.loc[active & aligned.gt(0.25) & acceleration.ge(-0.25)] = "continuation"
+        phase.loc[active & aligned.gt(0.25) & (sign*m.shift(4)).lt(-0.25)] = "resumption_candidate"
         broken = result["break_low"] if sign == 1 else result["break_high"]
         phase.loc[active & broken] = "structure_break_candidate"
     result["market_phase"] = phase
     result["previous_phase"] = phase.shift(1).fillna("uncertain")
-    result["context_ready"] = direction.ne("unknown") & result[["momentum_4","momentum_change_4","rsi_change","macd_hist_change","regime_volatility_ratio"]].notna().all(axis=1)
+    contiguous = data["timestamp"].diff().eq(pd.Timedelta(minutes=15)).rolling(8).sum().eq(8)
+    result["context_ready"] = contiguous & direction.ne("unknown") & result[["momentum_4","momentum_change_4","rsi_change","macd_hist_change","regime_volatility_ratio"]].notna().all(axis=1)
     return result
 
 
@@ -70,7 +74,9 @@ def summarize_outcomes(candles: pd.DataFrame, *, horizon: int = 8, threshold_pip
     data = candles.sort_values("timestamp").reset_index(drop=True)
     context = build_market_context(data)
     future = (data["close_mid"].shift(-horizon)-data["close_mid"])/pip_size
-    valid = context["context_ready"] & future.notna()
+    times = pd.to_datetime(data["timestamp"], utc=True)
+    contiguous_future = (times.shift(-horizon) - times).eq(pd.Timedelta(minutes=15*horizon))
+    valid = context["context_ready"] & future.notna() & contiguous_future
     sample = context.loc[valid,["market_regime","market_phase","regime_volatility"]].copy()
     sample["up"] = future.loc[valid].ge(threshold_pips)
     sample["down"] = future.loc[valid].le(-threshold_pips)

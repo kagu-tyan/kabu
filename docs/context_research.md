@@ -1,0 +1,40 @@
+# Context-first AUD/JPY research
+
+This is an offline research system, not an approved trading system.
+
+## Contract
+
+1. Use only completed M15 candles and causal features. Market context is recomputed from candles, joined by exact timestamp, and required for new autonomous strategies. Unknown context or conflicting directions means WAIT.
+2. Regime, phase and momentum thresholds are provisional hypotheses, not market truth. Candle pressure is a proxy, not centralized FX order flow. Long windows count observed bars, not calendar time.
+3. The AI proposes an explicit context condition, a distinct entry condition and a spread filter. Keep rules simple. Research also records a comparison with explicit context filters removed; generated features may still contain context.
+4. Training-only outcome summaries use midpoint changes over eight contiguous M15 bars. They are descriptive frequencies with dependent observations, not executable returns or calibrated probabilities.
+5. New research partitions do not contain future labels. ML datasets are separate. Monthly source files are combined before indicators are calculated, independently per partition. This avoids monthly warmup loss and labels spanning split boundaries.
+6. Selection is development data; do not repeatedly inspect final results and retune. No period previously used for human or automatic research is an untouched holdout.
+7. No live orders. Existing legacy decision/ML tools remain experimental and are not automatically promoted to the context-first path.
+
+## Local workflow (PowerShell, after all monthly downloads are repaired)
+
+```powershell
+git pull
+.\.venv\Scripts\python.exe -m pip install pytest
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe scripts/build_research_partitions.py
+.\.venv\Scripts\python.exe scripts/run_autonomous_research_loop.py --split-manifest data/processed/AUDJPY/research_partitions/manifest.json --use-template-proposal
+```
+
+The smoke test uses no API and writes to a separate directory. It is not research evidence.
+Default dates are 2023–2024 research, Jan–Jun 2025 selection, Jul–Dec 2025 final candidate.
+Choose a genuinely unseen final period if earlier experiments used that period. The builder
+never modifies downloaded raw data or monthly files, refuses incomplete quality reports,
+and refuses to overwrite a partition directory. Weekday gaps require review; UTC weekend
+exclusion in the source is a known limitation and is not a full FX market calendar.
+
+After successful checks, run a small, cost-limited experiment:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run_autonomous_research_loop.py --split-manifest data/processed/AUDJPY/research_partitions/manifest.json --iterations 3 --max-api-calls 3 --max-estimated-cost-usd 0.25
+```
+
+Cost is an estimate, not a provider-enforced spending limit. Research results are provisional;
+evaluate cost stress, trade support, contiguous time windows, drawdown, and unseen periods
+before considering paper trading. Historical backtesting does not prove future profitability.

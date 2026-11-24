@@ -18,6 +18,7 @@ from fxai.research.autonomous import (
     save_autonomous_research_record,
     strategy_from_llm_json,
 )
+from fxai.research.context_features import training_context_evidence
 from fxai.research.data_split import build_manual_research_data_split, build_research_data_split
 from fxai.research.llm import generate_json_with_usage
 from fxai.research.runner import ResearchRunConfig, run_research_strategy
@@ -27,6 +28,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run one autonomous LLM research iteration.")
     parser.add_argument("--dataset", help="Deprecated. Use --research-dataset/--selection-dataset/--final-dataset.")
     parser.add_argument("--candles", help="Deprecated. Use --research-candles/--selection-candles/--final-candles.")
+    parser.add_argument("--split-manifest", type=Path, help="Use explicit continuous research/selection/final partitions.")
     parser.add_argument("--research-dataset")
     parser.add_argument("--research-candles")
     parser.add_argument("--selection-dataset")
@@ -60,6 +62,7 @@ def main() -> int:
     research_pairs = data_split.research
     research_pair = research_pairs[-1]
     selection_pair = data_split.selection
+    context_evidence = training_context_evidence([pair.candles for pair in research_pairs])
     feature_columns = feature_columns_from_dataset(research_pair.dataset, include_context=True)
     summary_path = PROCESSED_DIR / AUDJPY.symbol / "reports" / f"{AUDJPY.symbol}_research_strategy_comparison_summary.csv"
     detail_path = PROCESSED_DIR / AUDJPY.symbol / "reports" / f"{AUDJPY.symbol}_research_strategy_comparison_detail.csv"
@@ -93,6 +96,7 @@ def main() -> int:
             autonomous_dir=autonomous_dir,
             research_candles_paths=[pair.candles for pair in data_split.research],
             feature_columns=feature_columns,
+            context_evidence=context_evidence,
         )
         estimated_cost = _estimate_prompt_cost(prompt, args.estimated_cost_per_1k_tokens)
         if cumulative_cost_usd + estimated_cost > args.max_estimated_cost_usd:
@@ -158,6 +162,8 @@ def main() -> int:
             "selection_dataset": str(selection_pair.dataset),
             "selection_candles": str(selection_pair.candles),
             "slippage_pips": args.slippage_pips,
+            "run_config": {"units": args.units, "monthly_target_yen": args.monthly_target_yen,
+                           "max_drawdown_yen": args.max_drawdown_yen, "slippage_pips": args.slippage_pips},
             "evaluation": research_record["evaluation"],
             "selection_evaluation": selection_record["evaluation"],
             "backtest_metrics": research_record["backtest_metrics"],
@@ -199,6 +205,12 @@ def _data_split(args: argparse.Namespace):
         args.final_dataset,
         args.final_candles,
     ]
+    if args.split_manifest:
+        if any(manual_values):
+            raise SystemExit("Choose either --split-manifest or manual split paths.")
+        from fxai.research.partitions import load_partition_manifest
+        paths = load_partition_manifest(args.split_manifest)
+        return build_manual_research_data_split(**paths)
     if any(manual_values):
         if not all(manual_values):
             raise SystemExit("Manual split requires all research/selection/final dataset and candles arguments.")

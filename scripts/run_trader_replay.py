@@ -47,6 +47,9 @@ def main():
     temp = dest.with_suffix(".tmp")
     temp.write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     temp.replace(dest)
+    for event in result["journal"]:
+        if event["event"] == "decision_error":
+            print("Decision rejected: " + json.dumps(event, ensure_ascii=True), flush=True)
     print(json.dumps(result["metrics"], indent=2))
     print(f"Decisions attempted: {result['calls']}; stopped: {result['stopped']}; mode: {result['mode']}")
     print(f"Saved: {dest}")

@@ -125,3 +125,31 @@ def test_feedback_rejects_invented_or_wrong_review():
         validate_forecast_review(raw, feedback)
     raw["forecast_review"]["actual_pips"] = -6.6
     assert validate_forecast_review(raw, feedback)["forecast_review"]["actual_pips"] == -6.6
+
+
+def test_missing_empty_review_is_safe_but_learning_update_required():
+    from fxai.research.trader_replay import validate_forecast_review
+    assert validate_forecast_review({"learning_update": "initial evidence"}, {"required_review": None})["forecast_review"] is None
+    with pytest.raises(ValueError, match="learning_update"):
+        validate_forecast_review({}, {"required_review": None})
+
+
+def test_validation_error_diagnostic_without_raw_model_text():
+    def decide(p):
+        raw = smoke_decision(p)
+        del raw["learning_update"]
+        raw["untrusted_secret"] = "DO_NOT_LOG"
+        return raw
+    result = replay(candles(), decide, ReplayConfig(start_index=550,bars=5,max_calls=2))
+    error = next(e for e in result["journal"] if e["event"] == "decision_error")
+    assert result["stopped"]
+    assert error["stage"] == "forecast_review_validation"
+    assert "learning_update" in error["validation_message"]
+    assert "learning_update" not in error["present_fields"]
+    assert "DO_NOT_LOG" not in str(error)
+    def fail(p):
+        raise ValueError("DO_NOT_LOG")
+    result = replay(candles(), fail, ReplayConfig(start_index=550,bars=5,max_calls=2))
+    error = next(e for e in result["journal"] if e["event"] == "decision_error")
+    assert error["stage"] == "model_request"
+    assert "DO_NOT_LOG" not in str(error)

@@ -248,7 +248,8 @@ def validate_forecast_review(raw, feedback):
     expected = feedback["required_review"]
     review = raw.get("forecast_review")
     if expected is None:
-        if "forecast_review" not in raw or review is not None:
+        # Omitted and explicit null are equivalent when no result exists.
+        if review is not None:
             raise ValueError("No newly resolved forecast to review")
     else:
         if (not isinstance(review, dict) or type(review.get("forecast_index")) is not int
@@ -259,7 +260,11 @@ def validate_forecast_review(raw, feedback):
                 raise ValueError("Forecast review numbers disagree with observed evidence")
         # Store program-verified facts, not model-generated copies.
         review = {k: expected[k] for k in ("forecast_index", "predicted_pips", "actual_pips")}
-    return {"forecast_review": review, "learning_update": _text(raw.get("learning_update"))}
+    try:
+        learning_update = _text(raw.get("learning_update"))
+    except ValueError:
+        raise ValueError("learning_update must be a nonempty explanation up to 600 characters") from None
+    return {"forecast_review": review, "learning_update": learning_update}
 
 
 SYSTEM_PROMPT = """You are an experimental AUD/JPY trader in a historical simulation, not a live broker.
@@ -275,7 +280,9 @@ Use past market experience as evidence, not certainty. WAIT is valid; never forc
 Write all explanatory text in Japanese; keep JSON keys, action names and numeric values unchanged.
 When holding, read the immutable original thesis and subsequent decisions. Compare actual progress to original and latest forecast.
 Do not automatically exit just because a forecast target is reached; reassess extension or invalidation. Do not widen risk.
-Return only a JSON object:
+Return only one JSON object. All six base top-level fields are required on every decision:
+action, reason, difference_from_expectation, forecast_review, learning_update, forecast, plus the action-specific fields when applicable.
+For the first decision, forecast_review must be JSON null, not a string or object. Still provide learning_update describing the initial evidence and uncertainty.
 action: WAIT/BUY/SELL when flat, HOLD/EXIT when holding.
 reason and difference_from_expectation: nonempty explicit explanations, each <=600 characters.
 forecast_review: null if forecast_feedback.required_review is null; otherwise an object with forecast_index (integer), predicted_pips and actual_pips (numbers copied from required_review).
@@ -452,13 +459,26 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
                                   "max_hold_bars": config.max_hold_bars, "units": config.units},
                   "evidence_warning": "Matured midpoint observations; nonoverlapping anchors per horizon do not imply independence. Descriptive frequencies, not executable returns."}
         calls += 1
+        stage = "model_request"
         try:
             raw = decide(packet)
+            stage = "decision_validation"
             decision = validate_decision(raw, pos, config)
+            stage = "forecast_review_validation"
             decision.update(validate_forecast_review(raw, feedback))
         except Exception as exc:
-            # Do not expose HTTP headers or secrets. Fail closed at next open.
-            journal.append({"known_at": known_at, "event": "decision_error", "error_type": type(exc).__name__})
+            # Only our own validation messages are safe to persist. Never log
+            # HTTP exception details, model response text, headers or secrets.
+            error = {"known_at": known_at, "event": "decision_error",
+                     "error_type": type(exc).__name__, "stage": stage}
+            if stage != "model_request" and isinstance(exc, ValueError):
+                error["validation_message"] = str(exc)
+                if isinstance(raw, dict):
+                    fields = ("action", "reason", "difference_from_expectation", "forecast",
+                              "forecast_review", "learning_update", "thesis", "invalidation",
+                              "extension_condition", "risk_pips", "updated_expectation", "protective_price")
+                    error["present_fields"] = [k for k in fields if k in raw]
+            journal.append(error)
             stopped = True
             if pos:
                 if i+1 <= end:

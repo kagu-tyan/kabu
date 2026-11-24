@@ -1,89 +1,53 @@
-import json
-from pathlib import Path
-
+import pandas as pd
+import numpy as np
 import pytest
-
-from fxai.research.research_memory import (
-    build_memory_packet, choose_research_focus, load_research_memories,
-    retrieve_research_memories, validate_focus,
-)
+from fxai.research.research_memory import POLICY,recall,landmark_state,hit
+from fxai.research.trader_replay import STEP
 
 
-def write_record(directory, name, candles, regime, phase, *, pnl=-100, trades=50, role="research", model="gpt", identity=None):
-    conditions = [{"feature": f"ctx_regime_{regime}", "comparator": "==", "value": 1}]
-    if phase:
-        conditions.append({"feature": f"ctx_phase_{phase}", "comparator": "==", "value": 1})
-    record = {"data_role": role, "llm_model": model, "research_candles": [str(candles)],
-              "strategy": {"strategy_id": name, "hypothesis": "test",
-                           "metadata": {"context_policy": "context_v1", "family": "test"},
-                           "rules": [{"side": "BUY", "conditions": conditions}]},
-              "evaluation": {"trade_count": trades, "total_pnl": pnl, "verdict": "FAIL",
-                             "monthly_pnl": {"2023-01": pnl}},
-              "selection_evaluation": {"secret": "SELECTION_SENTINEL"},
-              "final_evaluation": {"secret": "FINAL_SENTINEL"}}
-    if identity is not None:
-        record["research_identity"] = identity
-    (directory / f"{name}.json").write_text(json.dumps(record), encoding="utf-8")
-    return record["strategy"]
+def fixture():
+    c=np.full(110,90.)
+    c[101:105]=[90.05,90.11,90.14,90.18]
+    data=pd.DataFrame({"timestamp":pd.date_range("2025-01-02",periods=len(c),freq="15min",tz="UTC"),"close_mid":c})
+    ctx=pd.DataFrame({"context_ready":True,"market_regime":"up","regime_volatility":"normal","momentum_4":3.,
+                      "momentum_change_4":1.,"rsi_change":6.,"body_balance":.8,"upper_wick_ratio":.2,
+                      "lower_wick_ratio":.2,"break_high":True},index=data.index)
+    pos={"side":1,"original_decision":{"origin_index":100}}
+    return data,ctx,pos
 
 
-def evidence():
-    return json.dumps({"groups": [
-        {"market_regime": "up", "market_phase": "weakening", "observations": 500},
-        {"market_regime": "down", "market_phase": "continuation", "observations": 200},
-        {"market_regime": "range", "market_phase": "range", "observations": 50},
-        {"market_regime": "mixed", "market_phase": "uncertain", "observations": 9000}]})
+def test_landmark_only_at_first_close_and_no_future_dependence():
+    data,ctx,pos=fixture()
+    assert landmark_state(data,ctx,101,pos) is None
+    state=landmark_state(data,ctx,102,pos)
+    assert state["direction"]=="up" and state["elapsed_bars"]==2
+    assert state["arrival_pips"]==pytest.approx(11)
+    assert landmark_state(data,ctx,103,pos) is None
+    data.loc[103:,"close_mid"]=70
+    assert landmark_state(data,ctx,102,pos)==state
+    data.loc[102:,"timestamp"]+=STEP
+    assert landmark_state(data,ctx,102,pos) is None
 
 
-def test_old_exact_memories_beat_recent_unrelated(tmp_path):
-    candles = tmp_path / "candles.parquet"
-    write_record(tmp_path, "000_old_exact", candles, "up", "weakening", pnl=-100)
-    write_record(tmp_path, "001_old_broad", candles, "up", None)
-    for i in range(20):
-        write_record(tmp_path, f"new_{i:02}", candles, "down", "continuation")
-    packet = build_memory_packet(tmp_path, [candles], evidence(), regime="up", phase="weakening")
-    assert packet["memory_pool_size"] == 22
-    assert [m["memory_id"] for m in packet["memories"]] == ["000_old_exact", "001_old_broad"]
-    assert packet["memories"][0]["retrieval_relation"] == "exact_context"
-    assert "SELECTION_SENTINEL" not in json.dumps(packet)
-    assert "FINAL_SENTINEL" not in json.dumps(packet)
+def test_recall_includes_negative_evidence_and_rejects_future_snapshot():
+    data,ctx,pos=fixture()
+    snapshot={"policy":POLICY,"known_at":"2025-01-01T00:00:00+00:00","records":[
+        {"family":"endpoint","fingerprint":"a","hypothesis":{"scope":"uptrend","base":"any","conditions":["strong_up"],"horizon_bars":4},"status":"not_replicated"},
+        {"family":"endpoint","fingerprint":"b","hypothesis":{"scope":"downtrend","base":"any","conditions":["strong_down"],"horizon_bars":4}},
+        {"family":"landmark","fingerprint":"c","hypothesis":{"scope":"all","condition":"fast_arrival","horizon_bars":4},"evidence":{"status":"exploratory_consistent_sign"}},
+        {"family":"landmark","fingerprint":"d","hypothesis":{"scope":"all","condition":"large_overshoot","horizon_bars":4}}]}
+    r=recall(snapshot,data,ctx,102,pos,4)
+    assert [x["fingerprint"] for x in r["endpoint"]]==["a"]
+    assert [x["fingerprint"] for x in r["landmark"]]==["c"]
+    assert r["observed_landmark"]["relative_to_position"]=="favorable"
+    assert not recall(snapshot,data,ctx,102,None,4)["landmark"]
+    assert not recall(snapshot,data,ctx,103,pos,4)["landmark"]
+    snapshot["known_at"]="2026-01-01T00:00:00+00:00"
+    with pytest.raises(ValueError,match="not available"):
+        recall(snapshot,data,ctx,102,pos,4)
 
 
-def test_retrieval_keeps_negative_evidence_and_caps_eight(tmp_path):
-    candles = tmp_path / "candles.parquet"
-    for i in range(10):
-        write_record(tmp_path, f"profit_{i}", candles, "up", "weakening", pnl=100, trades=100)
-    write_record(tmp_path, "negative", candles, "up", "weakening", trades=20)
-    memories = load_research_memories(tmp_path, [candles])
-    chosen = retrieve_research_memories(memories, {"regime": "up", "phase": "weakening"})
-    assert len(chosen) == 8
-    assert "negative" in {m["memory_id"] for m in chosen}
-
-
-def test_excludes_wrong_source_and_keeps_legacy(tmp_path):
-    candles = tmp_path / "candles.parquet"
-    identity = [{"candles_sha256": "a", "dataset_sha256": "b"}]
-    write_record(tmp_path, "legacy", candles, "up", "weakening")
-    write_record(tmp_path, "exact", candles, "up", "weakening", identity=identity)
-    write_record(tmp_path, "wrong_hash", candles, "up", "weakening", identity=[])
-    write_record(tmp_path, "wrong_path", tmp_path / "other", "up", "weakening")
-    write_record(tmp_path, "selection", candles, "up", "weakening", role="selection")
-    write_record(tmp_path, "final", candles, "up", "weakening", role="final_holdout")
-    write_record(tmp_path, "template", candles, "up", "weakening", model="template")
-    write_record(tmp_path, "error", candles, "up", "weakening", role="research_error")
-    memories = load_research_memories(tmp_path, [candles], identity)
-    assert {m["memory_id"]: m["identity_status"] for m in memories} == {
-        "exact": "hash_verified", "legacy": "legacy_path_only"}
-
-
-def test_focus_rotates_to_underexplored_supported_context(tmp_path):
-    candles = tmp_path / "candles.parquet"
-    assert choose_research_focus(evidence(), [])["regime"] == "up"
-    strategy = write_record(tmp_path, "one", candles, "up", "weakening")
-    memories = load_research_memories(tmp_path, [candles])
-    focus = choose_research_focus(evidence(), memories)
-    assert (focus["regime"], focus["phase"]) == ("down", "continuation")
-    assert choose_research_focus(evidence(), memories, regime="range") is None
-    validate_focus(strategy, {"regime": "up", "phase": "weakening"})
-    with pytest.raises(ValueError, match="Research focus"):
-        validate_focus(strategy, focus)
+def test_hit_rejects_missing_numeric_values():
+    assert not hit({"x":np.nan},("x","ge",2))
+    assert not hit({},("x","eq",True))
+    assert hit({"x":2},("x","ge",2))

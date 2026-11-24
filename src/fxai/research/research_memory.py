@@ -1,205 +1,162 @@
-"""Context-indexed retrieval of completed research, not live trading advice.
-
-Research outcomes describe whole tested strategies, not isolated market laws.
-Selection/final evaluations are deliberately never exposed to this retrieval path.
-"""
+"""Frozen research hypotheses re-evaluated only on original research candles."""
 from __future__ import annotations
-
 import json
-import math
-from collections import Counter
-from pathlib import Path
+import numpy as np
+import pandas as pd
+from fxai.research import autonomous_market_study as auto, landmark_study as land
+from fxai.research.market_path import PATH_POLICY, EPS
+from fxai.research.partitions import file_sha256
+from fxai.research.trader_replay import PIP, STEP, prepare_candles
 
-from fxai.research.context_features import CONTEXT_POLICY, PHASES, REGIMES
-
-MEMORY_POLICY = "context_retrieval_v1"
-MEMORY_LIMIT = 8
-MIN_CONTEXT_OBSERVATIONS = 100
-EXCLUDED_REGIMES = {"mixed"}
-EXCLUDED_PHASES = {"uncertain"}
-
-
-def _number(value, default=0.0):
-    return float(value) if isinstance(value, (float, int)) and not isinstance(value, bool) and math.isfinite(value) else default
+POLICY = "frozen_autonomous_research_v1"
+WARNING = ("Exploratory reused historical data, not calibrated probabilities or trading rules. "
+           "Nonreplication is not proof of the opposite. Midpoint paths are not executable returns. "
+           "Overlapping sensitivity is dependent. Landmark anchor is original forecast close, not fill or PnL; "
+           "trade-selected anchors differ from historical sampling. Overshoot changes distance to origin; "
+           "session, elapsed time and overshoot are not matched in landmark studies.")
 
 
-def rule_contexts(strategy: dict) -> list[dict]:
-    """Extract asserted context from executable rules, not the LLM's prose."""
-    contexts = []
-    for rule in strategy.get("rules", []):
-        flags = {"regime": set(), "phase": set()}
-        for condition in rule.get("conditions", []):
-            if condition.get("comparator") != "==" or condition.get("value") != 1:
-                continue
-            feature = str(condition.get("feature", ""))
-            for kind, allowed in (("regime", REGIMES), ("phase", PHASES)):
-                prefix = f"ctx_{kind}_"
-                if feature.startswith(prefix) and feature[len(prefix):] in allowed:
-                    flags[kind].add(feature[len(prefix):])
-        # Contradictory one-hot conditions cannot establish a context.
-        if any(len(values) > 1 for values in flags.values()):
+def compact(result):
+    return {label:{p:{"matched_events":r["matched_event_n"],"matched_controls":r["matched_control_n"],
+                      "months":len(r["monthly"]),"matched":r["matched"],
+                      **({"raw_event_adverse_p90":r["raw_event_adverse_p90"]} if "raw_event_adverse_p90" in r else {})}
+                   for p,r in result[label].items()}
+            for label in ("primary","overlapping_sensitivity")}
+
+
+def build_snapshot(candles,digest,report_paths):
+    data = prepare_candles(candles)
+    cutoff = (data.iloc[-1]["timestamp"]+STEP).isoformat()
+    specs = {"endpoint":{},"landmark":{}}
+    sources = []
+    for path in sorted(set(report_paths)):
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if raw.get("research_candles_sha256")!=digest:
             continue
-        if any(flags.values()):
-            contexts.append({kind: next(iter(values), None) for kind, values in flags.items()})
-    return contexts
+        if raw.get("data_role")!="research" or raw.get("mode")!="llm" or raw.get("known_at")!=cutoff:
+            raise ValueError("Invalid research report provenance")
+        family = {auto.POLICY:"endpoint",land.POLICY:"landmark"}.get(raw.get("policy"))
+        if family is None:
+            raise ValueError("Unknown research report policy")
+        for e in raw["rounds"]:
+            if e.get("status")!="evaluated":
+                continue
+            r = e["result"]
+            if family=="endpoint":
+                h = auto.validate(r["hypothesis"])
+                fp = auto.fingerprint(h)
+                q = None
+                if "path_study" in r:
+                    if r["path_study"]["policy"]!=PATH_POLICY:
+                        raise ValueError("Unknown path policy")
+                    q = auto.validate_path_question(r["path_study"]["question"])
+            else:
+                h = r["hypothesis"]
+                fp = land.fingerprint(h)
+                q = r["question"]
+                h,_ = land.validate({"hypothesis":h,"review":None},[{"fingerprint":fp}],q,None)
+            if fp!=r["fingerprint"] or fp in specs[family]:
+                raise ValueError("Duplicate or invalid research fingerprint")
+            specs[family][fp] = (h,q)
+        sources.append({"name":path.name,"sha256":file_sha256(path),"family":family})
+    if not specs["endpoint"] or not specs["landmark"]:
+        raise ValueError("Both paid research report families required")
+    if len(specs["endpoint"])>30 or len(specs["landmark"])>10:
+        raise ValueError("Research family cap exceeded")
+    records = []
+    researcher = auto.Research(data)
+    for fp,(h,q) in specs["endpoint"].items():
+        r = researcher.evaluate(h,q)
+        rec = {"family":"endpoint","fingerprint":fp,"hypothesis":{k:v for k,v in h.items() if k!="rationale"},
+               "status":r["status"],"reasons":r["reasons"],**compact(r)}
+        if q is not None:
+            p = r["path_study"]
+            rec["path"] = {"question":{k:v for k,v in q.items() if k!="rationale"},
+                           "evidence":p["evidence"],**compact(p)}
+        records.append(rec)
+    fs = land.frames(data)
+    for fp,(h,q) in specs["landmark"].items():
+        r = land.evaluate(fs,h,q)
+        records.append({"family":"landmark","fingerprint":fp,"hypothesis":{k:v for k,v in h.items() if k!="rationale"},
+                        "question":q,"evidence":r["evidence"],**compact(r)})
+    return {"policy":POLICY,"known_at":cutoff,"research_candles_sha256":digest,
+            "sources":sources,"records":records,"warning":WARNING}
 
 
-def load_research_memories(directory: Path, research_candles_paths: list[Path],
-                           research_identity: list[dict] | None = None,
-                           run_config: dict | None = None) -> list[dict]:
-    """Keep existing legacy records, label their weaker identity, exclude known mismatches."""
-    expected = {str(p.resolve()) for p in research_candles_paths}
-    memories = []
-    if not directory.exists():
-        return memories
-    for path in sorted(directory.glob("*.json")):
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-            if record.get("data_role") != "research" or record.get("llm_model") == "template":
-                continue
-            if {str(Path(p).resolve()) for p in record.get("research_candles", [])} != expected:
-                continue
-            stored_identity = record.get("research_identity")
-            if research_identity is not None and stored_identity is not None and stored_identity != research_identity:
-                continue
-            if run_config is not None and record.get("run_config") != run_config:
-                continue
-            strategy = record["strategy"]
-            evaluation = record["evaluation"]
-            metadata = strategy.get("metadata", {})
-            if metadata.get("context_policy") != CONTEXT_POLICY or not isinstance(evaluation, dict):
-                continue
-            contexts = rule_contexts(strategy)
-            if not contexts or not isinstance(evaluation.get("trade_count"), int) or evaluation["trade_count"] < 0:
-                continue
-            if not isinstance(evaluation.get("verdict"), str) or not math.isfinite(_number(evaluation.get("total_pnl"), float("nan"))):
-                continue
-            # Explicit allowlist: no selection, final, proposed conclusions or arbitrary record metadata.
-            memories.append({
-                "memory_id": path.stem,
-                "strategy_id": strategy.get("strategy_id"),
-                "hypothesis": str(strategy.get("hypothesis", ""))[:1200],
-                "family": str(metadata.get("family", "other"))[:80],
-                "contexts": contexts,
-                "rules": strategy.get("rules", []),
-                "generated_features": metadata.get("generated_features", []),
-                "research_evaluation": {key: evaluation.get(key) for key in (
-                    "total_pnl", "monthly_pace", "monthly_pnl", "positive_month_rate",
-                    "worst_month_pnl", "max_drawdown", "trade_count", "win_rate", "verdict")},
-                "identity_status": "hash_verified" if research_identity is not None and stored_identity == research_identity else "legacy_path_only",
-            })
-        except (OSError, ValueError, TypeError, KeyError, AttributeError):
-            continue
-    return memories
+def hit(state,rule):
+    key,op,threshold = rule
+    value = state.get(key)
+    if value is None or pd.isna(value):
+        return False
+    if op=="eq":
+        return bool(value==threshold)
+    if not np.isfinite(value):
+        return False
+    return bool(value>=threshold if op=="ge" else value<=threshold)
 
 
-def context_match(memory: dict, focus: dict) -> tuple[int, str]:
-    """Exact > same direction with unspecified phase > related phase/direction.
-
-    Cross-direction and cross-phase results are analogies, not direct evidence.
-    """
-    candidates = [(0, "unrelated")]
-    for context in memory["contexts"]:
-        regime, phase = context.get("regime"), context.get("phase")
-        same_regime = regime == focus["regime"]
-        same_phase = phase == focus["phase"]
-        if same_regime and same_phase:
-            candidates.append((5, "exact_context"))
-        elif same_regime and phase is None:
-            candidates.append((4, "same_regime_phase_unspecified"))
-        elif same_phase and regime is None:
-            candidates.append((3, "same_phase_regime_unspecified"))
-        elif same_phase:
-            candidates.append((2, "analogous_phase_different_regime"))
-        elif same_regime:
-            candidates.append((1, "same_regime_different_phase"))
-    return max(candidates, key=lambda item: item[0])
-
-
-def choose_research_focus(context_evidence: str, memories: list[dict], *,
-                          regime: str | None = None, phase: str | None = None) -> dict | None:
-    """Explore supported, less-tested contexts first; never rank by future returns or PnL."""
-    try:
-        groups = json.loads(context_evidence).get("groups", [])
-    except (ValueError, AttributeError):
-        groups = []
-    grouped = {}
-    for row in groups:
-        r, p = row.get("market_regime"), row.get("market_phase")
-        if r not in REGIMES or p not in PHASES or r in EXCLUDED_REGIMES or p in EXCLUDED_PHASES:
-            continue
-        if regime is not None and regime != r or phase is not None and phase != p:
-            continue
-        key = (r, p)
-        grouped.setdefault(key, []).append(row)
-    focuses = []
-    for (r, p), rows in grouped.items():
-        observations = sum(int(_number(row.get("observations"))) for row in rows)
-        if observations < MIN_CONTEXT_OBSERVATIONS:
-            continue
-        focus = {"regime": r, "phase": p, "observations": observations,
-                 "volatility_groups": sorted(rows, key=lambda row: -_number(row.get("observations")))}
-        focus["prior_exact_tests"] = sum(context_match(memory, focus)[0] == 5 for memory in memories)
-        focuses.append(focus)
-    if not focuses:
+def landmark_state(data,context,i,position):
+    if not position:
         return None
-    return min(focuses, key=lambda item: (item["prior_exact_tests"], -item["observations"], item["regime"], item["phase"]))
+    origin = position["original_decision"]["origin_index"]
+    elapsed = i-origin
+    if not 1<=elapsed<=land.WAIT_BARS or origin<95:
+        return None
+    if not data["timestamp"].iloc[origin-95:i+1].diff().iloc[1:].eq(STEP).all():
+        return None
+    old,current = context.iloc[origin],context.iloc[i]
+    if not old["context_ready"] or not current["context_ready"]:
+        return None
+    c = data["close_mid"].iloc[origin:i+1].to_numpy()
+    moves = (c[1:]-c[0])/PIP
+    reached = np.flatnonzero(np.abs(moves)>=10-EPS)
+    if not len(reached) or reached[0]!=elapsed-1:
+        return None
+    sign = 1 if moves[-1]>0 else -1
+    direction = "up" if sign>0 else "down"
+    regime = current["market_regime"]
+    alignment = ("aligned" if regime==direction else "range_mixed" if regime in ("range","mixed")
+                 else "opposed" if regime in ("up","down") else "transition")
+    return {"direction":direction,"alignment":alignment,"elapsed_bars":elapsed,"arrival_pips":abs(moves[-1]),
+            "signed_momentum":sign*current["momentum_4"],
+            "signed_acceleration":sign*current["momentum_change_4"],
+            "momentum_delta":sign*(current["momentum_4"]-old["momentum_4"]),
+            "signed_rsi_change":sign*current["rsi_change"],
+            "signed_body_balance":sign*current["body_balance"],
+            "adverse_wick_ratio":current["upper_wick_ratio" if sign>0 else "lower_wick_ratio"]}
 
 
-def retrieve_research_memories(memories: list[dict], focus: dict | None,
-                               limit: int = MEMORY_LIMIT) -> list[dict]:
-    """Rank related historical experiments and reserve space for relevant negative results.
-
-    Trade support is a heuristic, not statistical confidence; no unrelated filler.
-    """
-    if focus is None or limit <= 0:
-        return []
-    ranked = []
-    for memory in memories:
-        relevance, relation = context_match(memory, focus)
-        if not relevance:
-            continue
-        evaluation = memory["research_evaluation"]
-        trades = max(0, int(_number(evaluation.get("trade_count"))))
-        monthly = evaluation.get("monthly_pnl")
-        active_months = sum(_number(value) != 0 for value in monthly.values()) if isinstance(monthly, dict) else 0
-        support = (min(trades, 200), active_months)
-        row = {**memory, "retrieval_relation": relation, "relevance": relevance,
-               "trade_support": trades, "nonzero_pnl_months": active_months}
-        ranked.append((relevance, memory["identity_status"] == "hash_verified", support, memory["memory_id"], row))
-    ranked.sort(key=lambda item: item[:-1], reverse=True)
-    selected = [item[-1] for item in ranked[:limit]]
-    # Only a related, sufficiently observed losing result; never claim it disproves a market law.
-    negative = next((item[-1] for item in ranked if item[0] >= 3 and
-                     item[-1]["trade_support"] >= 10 and
-                     _number(item[-1]["research_evaluation"].get("total_pnl")) < 0), None)
-    if limit > 1 and negative is not None and negative not in selected:
-        selected[-1] = negative
-    return selected
-
-
-def build_memory_packet(directory: Path, research_candles_paths: list[Path], context_evidence: str, *,
-                        research_identity: list[dict] | None = None, run_config: dict | None = None,
-                        regime: str | None = None, phase: str | None = None) -> dict:
-    memories = load_research_memories(directory, research_candles_paths, research_identity, run_config)
-    focus = choose_research_focus(context_evidence, memories, regime=regime, phase=phase)
-    selected = retrieve_research_memories(memories, focus)
-    families = Counter(memory["family"] for memory in memories)
-    return {"policy": MEMORY_POLICY, "focus": focus, "memory_pool_size": len(memories),
-            "family_attempt_counts": dict(families.most_common(12)), "memories": selected,
-            "note": "Research-only results for whole strategies; related does not mean causal or profitable. "
-                    "Low trade support and legacy path-only identity limit conclusions. "
-                    "Do not treat overlapping historical observations as independent validation."}
-
-
-def validate_focus(strategy: dict, focus: dict | None) -> None:
-    if focus is None:
-        return
-    required = {f"ctx_regime_{focus['regime']}", f"ctx_phase_{focus['phase']}"}
-    for rule in strategy.get("rules", []):
-        asserted = {str(c.get("feature", "")) for c in rule.get("conditions", [])
-                    if c.get("comparator") == "==" and c.get("value") == 1
-                    and str(c.get("feature", "")).startswith(("ctx_regime_", "ctx_phase_"))}
-        if asserted != required:
-            raise ValueError("Research focus requires exactly these affirmative context categories in each rule: "
-                             + ", ".join(sorted(required)))
+def recall(snapshot,data,context,i,position,horizon=None):
+    known = data.iloc[i]["timestamp"]+STEP
+    if snapshot.get("policy")!=POLICY or pd.Timestamp(snapshot["known_at"])>known:
+        raise ValueError("Research memory not available at this time")
+    current = context.iloc[i]
+    result = {"known_at":snapshot["known_at"],"endpoint":[],"landmark":[],"observed_landmark":None,
+              "endpoint_matching_count":0,"landmark_matching_count":0}
+    if (i<95 or not current["context_ready"] or current["regime_volatility"] not in ("low","normal","high")
+        or not data["timestamp"].iloc[i-95:i+1].diff().iloc[1:].eq(STEP).all()):
+        return result
+    state = landmark_state(data,context,i,position)
+    if state is not None:
+        result["observed_landmark"] = {"direction":state["direction"],"alignment":state["alignment"],
+                                      "elapsed_bars":state["elapsed_bars"],"arrival_pips":float(state["arrival_pips"]),
+                                      "relative_to_position":"favorable" if (state["direction"]=="up")== (position["side"]==1) else "adverse"}
+    for r in snapshot["records"]:
+        h = r["hypothesis"]
+        if r["family"]=="endpoint":
+            if current["market_regime"] not in auto.SCOPES[h["scope"]]:
+                continue
+            if h["base"]!="any" and not hit(current,auto.ATOMS[h["base"]]):
+                continue
+            if all(hit(current,auto.ATOMS[k]) for k in h["conditions"]):
+                result["endpoint"].append(r)
+        elif state is not None and (h["scope"]=="all" or h["scope"]==state["alignment"]) and hit(state,land.ATOMS[h["condition"]]):
+            result["landmark"].append(r)
+    result["endpoint"].sort(key=lambda r:(abs(r["hypothesis"]["horizon_bars"]-(horizon or 8)),
+        -len(r["hypothesis"]["conditions"]),r["hypothesis"]["base"]=="any",r["fingerprint"]))
+    result["landmark"].sort(key=lambda r:(r["hypothesis"]["scope"]=="all",
+        abs(r["hypothesis"]["horizon_bars"]-(horizon or 8)),r["fingerprint"]))
+    for k in ("endpoint","landmark"):
+        result[k+"_matching_count"] = len(result[k])
+        result[k] = result[k][:6]
+    return result

@@ -16,7 +16,7 @@ import pandas as pd
 
 from fxai.research.market_context import build_market_context
 
-POLICY = "trader_replay_v8"
+POLICY = "trader_replay_v9"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
@@ -318,6 +318,7 @@ Explain what evidence changed your expectation, or why retaining it is justified
 Use past market experience as evidence, not certainty. WAIT is valid; never force a trade to demonstrate learning.
 If completed trade self-reviews are supplied, consider their conditional lessons and uncertainty alongside current evidence. They are unverified hypotheses, not mandatory trading rules.
 If market_study_memory is supplied, treat it as a frozen historical research snapshot, not a calibrated probability for the current event. Consider absolute frequencies, distribution, adverse excursions, horizon, sample support and differences from the present situation. Never force a trade from a provisional association. A not_replicated record means the stated hypothesis did not pass the screen, not that its opposite is true. Inconclusive means insufficient evidence; do not infer an edge.
+If autonomous_research_memory is supplied, inspect matching endpoint and landmark studies, including failed hypotheses. Compare absolute event/control frequencies, both periods and sensitivity, adverse excursions, and differences from current conditions. A landmark is the first observed close +/-10 pips from the original decision, not executable profit; its direction may oppose the position. Do not treat a missing match as negative evidence. Do not use a study to mechanically enter, hold or exit. In reason or learning_update, when relevant explain whether the research changed your judgment or why not. Never invent a study.
 A decision to WAIT is separate from a directional forecast: a market can be more likely to fall yet offer no worthwhile entry.
 Compare current historical frequencies and observed changes before estimating probabilities and signed expected_move_pips.
 Do not reuse prior probabilities simply because the prior action was WAIT. Keeping a forecast unchanged is valid if supported by evidence.
@@ -360,7 +361,7 @@ def validate_self_review(raw):
     return {key: _text(raw.get(key)) for key in REFLECTION_FIELDS}
 
 
-def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Callable[[dict], dict] | None = None):
+def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Callable[[dict], dict] | None = None, research_snapshot=None):
     """Return explicit decision journal, completed trades, and forecast scoring.
 
     The callback receives only the packet as of that completed bar. No orders.
@@ -380,6 +381,10 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     if config.study_memory:
         from fxai.research.market_study import build_memory, recall_memory
         study_snapshot = build_memory(data, config.start_index)
+    if research_snapshot is not None:
+        from fxai.research.research_memory import POLICY as MEMORY_POLICY, recall as recall_research
+        if research_snapshot.get("policy") != MEMORY_POLICY or pd.Timestamp(research_snapshot["known_at"]) > data.iloc[config.start_index]["timestamp"]:
+            raise ValueError("Research snapshot must predate replay start")
     experience = Experience(data, context)
     cash = peak = config.initial_cash
     pos = pending = None
@@ -606,6 +611,9 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                 study_snapshot, state, break_low=bool(state["break_low"]),
                 continuous_lookback=bool(continuous and state["context_ready"]), known_at=known_at)
             packet["market_study_warning"] = study_snapshot["warning"]
+        if research_snapshot is not None:
+            packet["autonomous_research_memory"] = recall_research(research_snapshot,data,context,i,pos,config.forecast_horizon)
+            packet["autonomous_research_warning"] = research_snapshot["warning"]
         calls += 1
         stage = "model_request"
         try:
@@ -639,6 +647,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         journal.append({"event": "decision", **decision, "forecast_feedback": feedback,
                         "context_change": context_change, "forecast_benchmarks": benchmarks,
                         **({"market_study_memory": packet["market_study_memory"]} if study_snapshot is not None else {}),
+                        **({"autonomous_research_memory": packet["autonomous_research_memory"]} if research_snapshot is not None else {}),
                         "market_experience_summary": [
                             {k: v for k, v in p.items() if k != "similar_cases"}
                             for p in packet["market_experience"]]})
@@ -672,6 +681,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             "processed_through_bar": data.iloc[last]["timestamp"].isoformat(),
             "decision_gate": decision_gate,
             "market_study_snapshot": study_snapshot,
+            "autonomous_research_snapshot": research_snapshot,
             "reflection_calls": reflection_attempts,
             "completed_self_reviews": sum("self_review" in t for t in trades),
             "metrics": {"trades": len(trades), "pnl_yen": cash-config.initial_cash, "max_close_drawdown_yen": drawdown,

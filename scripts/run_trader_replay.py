@@ -1,4 +1,4 @@
-"""Run a bounded, chronological research-only simulation of the trader brain."""
+"""Run a bounded chronological simulation; research or selection, never final."""
 from __future__ import annotations
 import argparse
 from dataclasses import replace
@@ -19,7 +19,9 @@ from fxai.research.trader_replay import ReplayConfig, SYSTEM_PROMPT, REFLECTION_
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--split-manifest", type=Path, required=True)
-    p.add_argument("--start-index", type=int, default=2000)
+    p.add_argument("--start-index", type=int, default=2000, help="Index relative to chosen partition.")
+    p.add_argument("--data-role", choices=("research","selection"), default="research")
+    p.add_argument("--research-memory", action="store_true", help="Freeze paid autonomous studies from research only; selection replay required.")
     p.add_argument("--study-memory", action="store_true", help="Build frozen research memory from candles before the replay start.")
     p.add_argument("--bars", type=int, default=48)
     p.add_argument("--max-api-calls", type=int, default=12)
@@ -42,8 +44,33 @@ def main():
     if not a.use_llm and (a.reasoning_effort is not None or a.max_completion_tokens is not None or a.max_reflection_calls):
         p.error("Model request settings require --use-llm")
     paths = load_partition_manifest(a.split_manifest)
-    source = paths["research_candles"]
-    config = ReplayConfig(start_index=a.start_index, bars=a.bars, max_calls=a.max_api_calls,
+    if a.research_memory and a.data_role!="selection":
+        p.error("Full research memory requires later selection data")
+    if a.data_role=="selection" and a.study_memory:
+        p.error("Use only the frozen research memory option for selection comparison")
+    from fxai.research.trader_replay import prepare_candles, STEP
+    source = paths[a.data_role+"_candles"]
+    research_source = paths["research_candles"]
+    research_digest = file_sha256(research_source)
+    chosen = prepare_candles(pd.read_parquet(source))
+    if a.start_index<1 or a.start_index+a.bars>len(chosen):
+        p.error("Replay range outside chosen partition")
+    data = chosen
+    offset = 0
+    snapshot = None
+    if a.data_role=="selection":
+        training = prepare_candles(pd.read_parquet(research_source))
+        if training.iloc[-1]["timestamp"]+STEP>chosen.iloc[0]["timestamp"]:
+            p.error("Research and selection overlap")
+        offset = len(training)
+        data = pd.concat([training,chosen],ignore_index=True)
+        if a.research_memory:
+            from fxai.research.research_memory import build_snapshot
+            reports = list((ROOT/"research"/"autonomous_market_studies").glob("*.json"))+list((ROOT/"research"/"landmark_studies").glob("*.json"))
+            print("Recomputing frozen research evidence from research partition only (no API calls)...",flush=True)
+            snapshot = build_snapshot(training,research_digest,reports)
+            print(f"Frozen studies: {len(snapshot['records'])}; cutoff: {snapshot['known_at']}",flush=True)
+    config = ReplayConfig(start_index=offset+a.start_index, bars=a.bars, max_calls=a.max_api_calls,
                           forecast_horizon=a.forecast_horizon, max_reflection_calls=a.max_reflection_calls,
                           study_memory=a.study_memory)
     usage = []
@@ -71,8 +98,10 @@ def main():
                 return result.payload
     else:
         decide = smoke_decision
-    result = replay(pd.read_parquet(source), decide, config, reflect=reflect)
-    result.update(data_role="research", research_candles_sha256=file_sha256(source),
+    result = replay(data, decide, config, reflect=reflect, research_snapshot=snapshot)
+    result.update(data_role=a.data_role, research_candles_sha256=research_digest,
+                  replay_candles_sha256=file_sha256(source), partition_start_index=a.start_index,
+                  partition_offset=offset, research_memory_enabled=a.research_memory,
                   source=str(source), mode="llm" if a.use_llm else "smoke", llm_usage=usage,
                   model_settings=model_settings)
     out = ROOT / "research" / ("trader_replays" if a.use_llm else "trader_replay_smoke")
@@ -97,6 +126,12 @@ def main():
         snapshot = result["market_study_snapshot"]
         recalled = sum(bool(e.get("market_study_memory")) for e in result["journal"] if e["event"] == "decision")
         print(f"Study memory: cutoff={snapshot['known_at']}; records={len(snapshot['records'])}; cautions={len(snapshot.get('cautions', []))}; decisions with recall={recalled}")
+    if snapshot is not None:
+        recalls = [e["autonomous_research_memory"] for e in result["journal"] if e["event"]=="decision"]
+        print("Autonomous research recall:",json.dumps({"records":len(snapshot["records"]),
+            "endpoint_decisions":sum(bool(r["endpoint"]) for r in recalls),
+            "landmark_decisions":sum(bool(r["landmark"]) for r in recalls),
+            "observed_landmarks":sum(r["observed_landmark"] is not None for r in recalls)}))
     print(f"Saved: {dest}")
     return 1 if any(e["event"]=="decision_error" for e in result["journal"]) else 0
 

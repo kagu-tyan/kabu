@@ -34,6 +34,11 @@ def build_research_prompt(
     autonomous_history = _autonomous_history(autonomous_dir)
     return f"""
 Goal:
+- Start with a causal market-context hypothesis: broad direction, local phase, momentum change and uncertainty.
+- Explain which context makes the proposed entry meaningful and which context invalidates it. Distinguish pullback from reversal; do not assume either is known in advance.
+- Prefer a minimal set of complementary signals. Treat correlated price indicators as overlapping evidence, not independent votes.
+- Propose a no-trade condition and an ablation comparison against a simpler baseline in research_direction.
+- Treat all observed frequencies as training evidence, not calibrated probabilities. Never tune on final holdout results.
 - Discover AUD/JPY strategies that can finish positive by calendar month.
 - Do not report untested strategies as successful.
 - Individual losing trades are acceptable, but monthly PnL, drawdown, cost robustness, and overfit risk matter.
@@ -106,7 +111,7 @@ Hard constraints:
 - Use at most 2 BUY/SELL rules total.
 - Use 2 to 6 conditions per rule.
 - Always include a spread_pips filter.
-- Prefer robust hypotheses over overfit numeric tweaks.
+- Prefer robust hypotheses over overfit numeric tweaks. Use available regime features explicitly where relevant; do not invent unavailable columns. Context gating must be evaluated separately before deployment.
 - You may propose new feature ideas in feature_ideas, but rules must remain executable with existing features.
 """.strip()
 

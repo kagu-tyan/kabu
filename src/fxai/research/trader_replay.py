@@ -15,7 +15,7 @@ import pandas as pd
 
 from fxai.research.market_context import build_market_context
 
-POLICY = "trader_replay_v4"
+POLICY = "trader_replay_v5"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
@@ -302,6 +302,7 @@ SYSTEM_PROMPT = """You are an experimental AUD/JPY trader in a historical simula
 Observe, forecast, and manage an entire trade, including revision and exit. Never assume similar markets are identical.
 The observation is at the close of a completed M15 bar. All memory is past evidence, not a causal law.
 Consider similarities AND differences, costs, alternative outcomes, uncertainty and whether to abstain.
+The regime and phase labels are provisional descriptive classifications, not authoritative conclusions. A mixed regime or uncertain phase with ready data is a valid observation: assess the underlying evidence yourself; do not force a trade.
 Before deciding, inspect forecast_feedback. Use newly_resolved and recent_bias_by_horizon to identify actual errors.
 Do not claim a prior prediction that is not in the record. At the first decision there is no prior self-forecast.
 Distinguish pending progress from a completed forecast. A broad range regime can still contain directional moves.
@@ -349,6 +350,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
     trades, journal, forecasts, equity = [], [], [], []
     recent = deque(maxlen=6)
     calls = 0
+    decision_gate = {"flat_scheduled": 0, "context_not_ready": 0,
+                     "ready_by_regime": {}, "ready_by_phase": {}, "budget_skipped_bars": 0}
     stopped = False
     slip = config.slippage_pips * PIP
     last = config.start_index - 1
@@ -459,9 +462,23 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
             break
         if calls >= config.max_calls:
             # Continue observing until replay end to score outstanding forecasts.
+            decision_gate["budget_skipped_bars"] += 1
             continue
-        if not pos and ((i-config.start_index) % config.flat_interval or not context.iloc[i]["context_ready"] or context.iloc[i]["market_phase"] == "uncertain"):
-            continue
+        if not pos:
+            if (i-config.start_index) % config.flat_interval:
+                continue
+            decision_gate["flat_scheduled"] += 1
+            state = context.iloc[i]
+            if not state["context_ready"]:
+                decision_gate["context_not_ready"] += 1
+                continue
+            # Uncertain phase is not missing data. Let the research trader
+            # evaluate it, with the same independent execution/risk limits.
+            for field, key in (("market_regime", "ready_by_regime"),
+                               ("market_phase", "ready_by_phase")):
+                label = str(state[field])
+                counts = decision_gate[key]
+                counts[label] = counts.get(label, 0) + 1
         current = _context(context.iloc[i])
         # The whole original plan is retained; recent revisions are compacted in the packet.
         position = None if not pos else {**pos, "reviews": pos["reviews"][-6:],
@@ -560,6 +577,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
         drawdown = min(drawdown, point["equity_yen"]-peak_mark)
     return {"policy": POLICY, "config": asdict(config), "calls": calls, "stopped": stopped,
             "processed_through_bar": data.iloc[last]["timestamp"].isoformat(),
+            "decision_gate": decision_gate,
             "metrics": {"trades": len(trades), "pnl_yen": cash-config.initial_cash, "max_close_drawdown_yen": drawdown,
                         "scored_forecasts": len(scored), "mean_brier": float(np.mean([f["brier"] for f in scored])) if scored else None,
                         "mean_absolute_error_pips": float(np.mean([f["absolute_error_pips"] for f in scored])) if scored else None},

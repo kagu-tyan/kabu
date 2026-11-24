@@ -1,4 +1,4 @@
-# Stateful trader brain — research replay v4
+# Stateful trader brain — research replay v5
 
 This is a separate research-only path alongside autonomous strategy generation. It is NOT live trading or a validated profitable system.
 
@@ -48,3 +48,8 @@ $env:LLM_TIMEOUT_SECONDS = "180"
 ```
 
 This compares the same research window and forecast horizon, but model-specific inference settings differ. No API compatibility or prediction performance is guaranteed until tested. Never reuse this model selection for the autonomous research loop without checking its separate price estimator and API compatibility. The test window has already been inspected repeatedly and is not a holdout.
+
+
+## Decision coverage v5
+
+A ready mixed regime / uncertain phase is a valid observation, not missing data. The previous flat-position gate skipped it entirely, which could produce zero calls for a full window. V5 removes only the phase exclusion; missing/unready context still skips scheduled flat decisions. The model may abstain or propose a trade under the existing independent execution and risk limits. No classifier thresholds were changed. The result and CLI report scheduled flat decision slots, unready slots, ready regime/phase counts, and bars skipped after the call budget. These counts exclude the terminal bar and are not trade counts. A zero-call run is not a WAIT decision. The old and new policies may observe different timestamps, so compare models on the same policy and matched observations. This is research-only.

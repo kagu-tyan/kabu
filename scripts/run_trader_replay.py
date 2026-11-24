@@ -73,6 +73,10 @@ def main():
     print(json.dumps(result["metrics"], indent=2))
     print("Forecast comparison (same scored observations):")
     print(json.dumps(result["forecast_comparison"]["overall"], indent=2))
+    print("Decision gate diagnostics:")
+    print(json.dumps(result["decision_gate"], indent=2))
+    if result["calls"] == 0:
+        print("No decision attempted; inspect scheduled bars and context readiness. This is not a model WAIT.")
     print(f"Decisions attempted: {result['calls']}; stopped: {result['stopped']}; mode: {result['mode']}")
     print(f"Saved: {dest}")
     return 1 if any(e["event"]=="decision_error" for e in result["journal"]) else 0

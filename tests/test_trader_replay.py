@@ -187,3 +187,41 @@ def test_fixed_horizon_rejects_wrong_horizon_without_relabeling():
     assert result["stopped"] and not result["forecasts"]
     error = next(e for e in result["journal"] if e["event"] == "decision_error")
     assert "fixed horizon" in error["validation_message"]
+
+
+def test_ready_mixed_context_is_observed(monkeypatch):
+    import fxai.research.trader_replay as trader
+    def mixed_context(data):
+        ctx = build_market_context(data)
+        ctx.loc[550:, "market_regime"] = "mixed"
+        ctx.loc[550:, "market_phase"] = "uncertain"
+        return ctx
+    monkeypatch.setattr(trader, "build_market_context", mixed_context)
+    packets = []
+    def decide(p):
+        packets.append(p)
+        raw = smoke_decision(p)
+        raw["action"] = "WAIT"
+        return raw
+    result = replay(candles(), decide, ReplayConfig(start_index=550,bars=13,max_calls=5))
+    assert len(packets) == result["calls"] == 3
+    assert all(p["context_ready"] and p["context"]["market_phase"] == "uncertain" for p in packets)
+    assert result["decision_gate"]["ready_by_regime"] == {"mixed": 3}
+    assert result["decision_gate"]["ready_by_phase"] == {"uncertain": 3}
+    assert result["decision_gate"]["context_not_ready"] == 0
+
+
+def test_missing_context_still_skips_and_reports(monkeypatch):
+    import fxai.research.trader_replay as trader
+    def unavailable_context(data):
+        ctx = build_market_context(data)
+        ctx.loc[550:, "context_ready"] = False
+        return ctx
+    monkeypatch.setattr(trader, "build_market_context", unavailable_context)
+    def decide(p):
+        pytest.fail("Missing data must not call the trader while flat")
+    result = replay(candles(), decide, ReplayConfig(start_index=550,bars=13,max_calls=5))
+    assert result["calls"] == 0
+    assert result["decision_gate"]["flat_scheduled"] == 3
+    assert result["decision_gate"]["context_not_ready"] == 3
+    assert result["decision_gate"]["ready_by_phase"] == {}

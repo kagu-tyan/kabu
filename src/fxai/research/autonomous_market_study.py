@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+from itertools import combinations
 import numpy as np
-from fxai.research.market_study import HORIZONS, observations, compare, evidence_status
+import pandas as pd
+from fxai.research.market_study import HORIZONS, MATCH, observations, compare, evidence_status
 
 POLICY = "autonomous_market_study_v1"
+WORKFLOW = "observed_research_v2"
 # Fixed vocabulary and thresholds; models cannot supply code or tune numbers.
 ATOMS = {
     "break_low": ("break_low", "eq", True),
@@ -120,9 +123,140 @@ class Research:
         self.candles = candles
         self.frames = {}
 
-    def evaluate(self, raw):
-        h = validate(raw)
-        horizon = h["horizon_bars"]
+    def frame(self, horizon):
         if horizon not in self.frames:
             self.frames[horizon] = observations(self.candles, horizon, all_anchors=True, all_regimes=True)
-        return evaluate(self.frames[horizon], h)
+        return self.frames[horizon]
+
+    def evaluate(self, raw):
+        h = validate(raw)
+        return evaluate(self.frame(h["horizon_bars"]), h)
+
+    def observe(self):
+        return observe({h: self.frame(h) for h in HORIZONS})
+
+
+OBSERVATION_PROMPT = """あなたはAUDJPYの相場研究者。売買ではなく研究を行う。
+まずobservationを読み、相場の構成と候補の発生頻度を観察する。candidate_catalogは未来の値動きの結果を使わず、比較可能な事例数だけで選ばれた候補である。
+候補から1件を選び、上昇または下落のどちらが比較対象より増えると予想するか、反証可能な理由を考える。候補のscope/base/conditions/horizon_barsを変更してはいけない。
+previous_resultがある場合、実測された差・標本数・抽出方法による違いを確認し、前回の仮説を考察する。原因を断定しない。不採用は逆方向の優位性を意味しない。事例不足は不明と扱う。
+JSONのみ: {"hypothesis":{"scope":...,"base":...,"conditions":[...],"direction":"upまたはdown","horizon_bars":4または8または16,"rationale":"日本語600文字以内"},"review":nullまたは{"finding":"観測結果","possible_explanation":"仮説としての説明","uncertainty":"限界","next_question":"次の疑問"}}
+previous_resultがnullならreviewもnull。それ以外は4項目を各400文字以内で記述する。
+同じ研究データの反復は独立検証ではない。候補は発生頻度で選ばれただけで、有効性を保証しない。コード・売買指示・新しい閾値は禁止。"""
+
+
+def _counts(group_ids, months, valid, hit):
+    """Exact matching support without reading any outcome column."""
+    n_groups = len(months)
+    a = np.bincount(group_ids[valid & hit], minlength=n_groups)
+    b = np.bincount(group_ids[valid & ~hit], minlength=n_groups)
+    matched = (a > 0) & (b > 0)
+    return {"events": int(a.sum()), "controls": int(b.sum()),
+            "matched_events": int(a[matched].sum()), "matched_controls": int(b[matched].sum()),
+            "months": len(set(months[matched]))}
+
+
+def _support_ok(counts):
+    return (counts["matched_events"] >= 20 and counts["matched_controls"] >= 20
+            and counts["months"] >= 4 and counts["matched_events"] >= 0.5*counts["events"])
+
+
+def observe(frames):
+    """Enumerate support-feasible comparisons. No future returns used for ranking.
+
+    Frames already restrict to mature, contiguous paths; availability of a
+    complete path is a sample inclusion criterion, not a direction label.
+    """
+    candidates = []
+    overview = []
+    for horizon, frame in frames.items():
+        # Only causal features, time and group metadata enter the catalog.
+        cols = set(MATCH + ["period", "origin_index"] + [v[0] for v in ATOMS.values()])
+        frame = frame[sorted(cols)]
+        for scope, regimes in SCOPES.items():
+            subset = frame.loc[frame["market_regime"].isin(regimes)]
+            for base in BASES:
+                pool = subset
+                if base != "any":
+                    valid, hit = atom(pool, base)
+                    pool = pool.loc[valid & hit]
+                counts_by_period = {}
+                prepared = {}
+                for period in ("earlier", "later"):
+                    part = pool.loc[pool["period"].eq(period)]
+                    grid = part["origin_index"].to_numpy() % (horizon+1) == 0
+                    ids, keys = pd.factorize(pd.MultiIndex.from_frame(part[MATCH]), sort=False)
+                    months = np.array([k[0] for k in keys], dtype=object)
+                    atoms = {name: tuple(np.asarray(x, dtype=bool) for x in atom(part, name))
+                             for name in ATOMS if name != base}
+                    prepared[period] = (grid, ids, months, atoms)
+                    counts_by_period[period] = {"all_anchors": len(part), "primary": int(grid.sum()),
+                        "atom_primary_counts": {name: int((grid & v & hit).sum()) for name,(v,hit) in atoms.items()}}
+                overview.append({"scope": scope, "base": base, "horizon_bars": horizon, "periods": counts_by_period})
+                names = sorted(name for name in ATOMS if name != base)
+                for conditions in [(n,) for n in names] + list(combinations(names, 2)):
+                    primary, sensitivity = {}, {}
+                    for period, (grid, ids, months, atoms) in prepared.items():
+                        valid = np.ones(len(grid), dtype=bool)
+                        hit = np.ones(len(grid), dtype=bool)
+                        for name in conditions:
+                            v, h = atoms[name]
+                            valid &= v
+                            hit &= h
+                        primary[period] = _counts(ids, months, valid & grid, hit)
+                        if not _support_ok(primary[period]):
+                            break
+                        sensitivity[period] = _counts(ids, months, valid, hit)
+                        if not _support_ok(sensitivity[period]):
+                            break
+                    else:
+                        key = {"scope": scope, "base": base, "conditions": list(conditions), "horizon_bars": horizon}
+                        candidates.append({**key, "fingerprint": fingerprint(key),
+                                           "primary": primary, "overlapping_sensitivity": sensitivity})
+    return {"overview": overview, "candidates": candidates,
+            "warning": "Counts only; overlapping anchors are dependent. Support does not imply predictive value."}
+
+
+def shortlist(observation, excluded, limit=24):
+    """Round-robin scope/horizon/base buckets, then support, not outcome."""
+    buckets = {}
+    for c in observation["candidates"]:
+        if c["fingerprint"] not in excluded:
+            buckets.setdefault((c["scope"], c["horizon_bars"], c["base"]), []).append(c)
+    for values in buckets.values():
+        values.sort(key=lambda c: (len(c["conditions"]),
+                    -min(min(p["matched_events"], p["matched_controls"]) for p in c["primary"].values()),
+                    c["fingerprint"]))
+    # Interleave scopes/horizons before taking another candidate from a bucket.
+    keys = sorted(buckets, key=lambda k: (k[2] != "any", k[1], k[0], k[2]))
+    result = []
+    while keys and len(result) < limit:
+        remaining = []
+        for key in keys:
+            result.append(buckets[key].pop(0))
+            if buckets[key]:
+                remaining.append(key)
+            if len(result) == limit:
+                break
+        keys = remaining
+    return result
+
+
+def validate_observed_response(raw, previous, catalog):
+    if not isinstance(raw, dict) or set(raw) != {"hypothesis", "review"}:
+        raise ValueError("Expected hypothesis and review")
+    h = validate(raw["hypothesis"])
+    if fingerprint(h) not in {c["fingerprint"] for c in catalog}:
+        raise ValueError("Hypothesis outside offered catalog")
+    review = raw["review"]
+    if previous is None:
+        if review is not None:
+            raise ValueError("No previous result to review")
+        return h, None
+    fields = {"finding", "possible_explanation", "uncertainty", "next_question"}
+    if not isinstance(review, dict) or set(review) != fields:
+        raise ValueError("Invalid review fields")
+    if any(not isinstance(v, str) or not 1 <= len(v.strip()) <= 400 for v in review.values()):
+        raise ValueError("Invalid review text")
+    return h, {"reviewed_fingerprint": previous["fingerprint"], "status": "unverified_interpretation",
+               **{k: v.strip() for k,v in review.items()}}

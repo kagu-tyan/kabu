@@ -10,7 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd
-from fxai.research.autonomous_market_study import POLICY, ATOMS, SCOPES, BASES, PROMPT, TEMPLATES, Research, validate, fingerprint, brief
+from fxai.research.autonomous_market_study import POLICY, WORKFLOW, ATOMS, SCOPES, BASES, OBSERVATION_PROMPT, Research, validate, fingerprint, brief, shortlist, validate_observed_response
 from fxai.research.market_study import POLICY as BASELINE_POLICY
 from fxai.research.partitions import load_partition_manifest, file_sha256
 from fxai.research.llm import LLMConfig, generate_json_with_usage
@@ -32,7 +32,7 @@ def main():
         p.error("Require 1..10 rounds and 1..8192 completion tokens")
     if a.reasoning_effort and not a.use_llm:
         p.error("Reasoning effort requires --use-llm")
-    if not a.use_llm and a.rounds > len(TEMPLATES):
+    if not a.use_llm and a.rounds > 3:
         p.error("Offline smoke supports at most three rounds")
     source = load_partition_manifest(a.split_manifest)["research_candles"]
     digest = file_sha256(source)
@@ -54,20 +54,7 @@ def main():
     mode = "llm" if a.use_llm else "smoke"
     out = ROOT / "research" / ("autonomous_market_studies" if a.use_llm else "autonomous_market_study_smoke")
     out.mkdir(parents=True, exist_ok=True)
-    history = {}
-    if a.use_llm:
-        for path in sorted(out.glob("*.json")):
-            old = json.loads(path.read_text(encoding="utf-8"))
-            if (old.get("policy"), old.get("data_role"), old.get("research_candles_sha256"), old.get("mode"), old.get("known_at")) != (POLICY, "research", digest, mode, known):
-                continue
-            for event in old["rounds"]:
-                if event.get("status") == "evaluated":
-                    r = event["result"]
-                    if fingerprint(validate(r["hypothesis"])) != r["fingerprint"]:
-                        raise ValueError("Invalid stored hypothesis fingerprint")
-                    history[r["fingerprint"]] = brief(r)
-    if a.use_llm and len(history) >= MAX_DATASET_EXPERIMENTS:
-        p.error("Dataset exploration limit reached; independent validation is required")
+    history, reviews = {}, []
     # Prevent concurrent processes from bypassing the dataset cap.
     lock = out / (digest + ".lock")
     with lock.open("x", encoding="utf-8") as handle:
@@ -80,14 +67,18 @@ def main():
                 if (old.get("policy"), old.get("data_role"), old.get("research_candles_sha256"), old.get("mode"), old.get("known_at")) != (POLICY, "research", digest, mode, known):
                     continue
                 for event in old["rounds"]:
+                    if event.get("review"):
+                        reviews.append(event["review"])
                     if event.get("status") == "evaluated":
                         r = event["result"]
                         if fingerprint(validate(r["hypothesis"])) != r["fingerprint"]:
                             raise ValueError("Invalid stored hypothesis fingerprint")
                         history[r["fingerprint"]] = brief(r)
+        if a.use_llm and len(history) >= MAX_DATASET_EXPERIMENTS:
+            p.error("Dataset exploration limit reached; independent validation is required")
         llm = replace(LLMConfig.from_env(), reasoning_effort=a.reasoning_effort,
                       max_completion_tokens=a.max_completion_tokens) if a.use_llm else None
-        report = {"policy": POLICY, "data_role": "research", "mode": mode,
+        report = {"policy": POLICY, "workflow": WORKFLOW, "data_role": "research", "mode": mode,
                   "research_candles_sha256": digest, "baseline_report_sha256": file_sha256(a.baseline_report),
                   "known_at": known, "rounds": [], "prior_experiments": len(history),
                   "model_settings": {"model": llm.model, "reasoning_effort": llm.reasoning_effort,
@@ -100,6 +91,11 @@ def main():
             tmp.replace(dest)
         save()
         research = Research(data)
+        print("Observing eligible market states and matched sample support (no API calls)...", flush=True)
+        observation = research.observe()
+        report["observation"] = observation
+        print(f"Support-feasible comparisons: {len(observation['candidates'])}", flush=True)
+        save()
         # Reserve comparisons already explored in the fixed baseline, even if rejected.
         baseline_keys = set()
         for h in (4,8,16):
@@ -108,26 +104,47 @@ def main():
         for i in range(a.rounds):
             if a.use_llm and len(history) >= MAX_DATASET_EXPERIMENTS:
                 break
-            event = {"round": i+1, "status": "attempt_started"}
+            catalog = shortlist(observation, set(history) | baseline_keys)
+            if not catalog:
+                print("No remaining support-feasible comparison; stopping without another model call.", flush=True)
+                break
+            previous = next(reversed(history.values()), None) if history else None
+            event = {"round": i+1, "status": "attempt_started",
+                     "offered_fingerprints": [c["fingerprint"] for c in catalog],
+                     "previous_result_fingerprint": previous["fingerprint"] if previous else None}
             report["rounds"].append(event)
             save()
             stage = "proposal"
             try:
                 if llm:
                     packet = {"scope": SCOPES, "base": BASES, "conditions": ATOMS, "horizons": [4,8,16],
+                              "observation": [{"scope": r["scope"], "base": r["base"], "horizon_bars": r["horizon_bars"],
+                                               "periods": {p: {"primary": v["primary"], "all_anchors": v["all_anchors"]} for p,v in r["periods"].items()}}
+                                              for r in observation["overview"]],
+                              "candidate_catalog": catalog, "previous_result": previous,
+                              "prior_interpretations": reviews[-5:],
                               "baseline_research": baseline_memory,
                               "prior_research": list(history.values())[-12:],
                               "tested_comparisons": [{"scope": r["hypothesis"]["scope"], "base": r["hypothesis"]["base"],
                                  "conditions": r["hypothesis"]["conditions"], "horizon_bars": r["hypothesis"]["horizon_bars"]} for r in history.values()],
                               "remaining_dataset_experiments": MAX_DATASET_EXPERIMENTS-len(history)}
-                    response = generate_json_with_usage(PROMPT, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
+                    response = generate_json_with_usage(OBSERVATION_PROMPT, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
                     event["usage"] = response.usage
                     event["model"] = response.model
                     raw = response.payload
                 else:
-                    raw = TEMPLATES[i]
+                    c = catalog[0]
+                    raw = {"hypothesis": {**{k: c[k] for k in ("scope", "base", "conditions", "horizon_bars")},
+                                          "direction": "down", "rationale": "Offline support plumbing check, not a research recommendation."},
+                           "review": {k: "Synthetic smoke review only." for k in ("finding", "possible_explanation", "uncertainty", "next_question")} if previous else None}
                 stage = "validation"
-                h = validate(raw)
+                h, review = validate_observed_response(raw, previous, catalog)
+                if review:
+                    event["review"] = review
+                    reviews.append(review)
+                    print("  Previous study review: " + review["finding"], flush=True)
+                    print("  Possible explanation (unverified): " + review["possible_explanation"], flush=True)
+                    print("  Next question: " + review["next_question"], flush=True)
                 key = fingerprint(h)
                 event["hypothesis"] = h
                 if key in history or key in baseline_keys:
@@ -158,6 +175,7 @@ def main():
                     return 1
             save()
         print(f"Mode: {mode}; rounds: {len(report['rounds'])}; unique autonomous experiments: {len(history)}")
+        print("Reviews this run: " + str(sum("review" in e for e in report["rounds"])))
         print(f"Saved: {dest}")
         return 0
     finally:

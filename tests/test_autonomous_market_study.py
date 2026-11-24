@@ -35,3 +35,48 @@ def test_evaluation_uses_disjoint_controls_and_excludes_missing_features():
         assert p["matched"]["difference"]["up"] == 1
         assert p["matched"]["difference"]["return_pips"] == pytest.approx(22.5)
     json.dumps(result, allow_nan=False)
+
+
+def test_observation_matches_evaluation_support_without_outcome_labels():
+    from fxai.research.autonomous_market_study import ATOMS, observe, shortlist
+    rows = []
+    for period, year in (("earlier",2023),("later",2024)):
+        for month in range(1,5):
+            for i in range(12):
+                r = {v[0]: 0.0 for v in ATOMS.values()}
+                r.update(period=period, month=f"{year}-{month:02}", origin_index=len(rows)*5,
+                         market_regime="range", regime_volatility="normal", session=0,
+                         break_low=i<6, break_high=False, lower_wick_ratio=.4 if i<6 else .2)
+                rows.append(r)
+    frame = pd.DataFrame(rows)
+    observed = observe({4: frame})
+    catalog = observed["candidates"]
+    c = next(c for c in catalog if c["scope"]=="range_mixed" and c["base"]=="any" and c["conditions"]==["lower_wicks"])
+    for p in c["primary"].values():
+        assert p == {"events":24,"controls":24,"matched_events":24,"matched_controls":24,"months":4}
+    with_outcomes = frame.assign(return_pips=1000, up=True, down=False, flat=False,
+                                 down_excursion_pips=0, up_excursion_pips=1000, short_proxy_pips=-1000)
+    assert observe({4: with_outcomes}) == observed
+    h = {k:c[k] for k in ("scope","base","conditions","horizon_bars")}
+    result = evaluate(with_outcomes, {**h,"direction":"up","rationale":"test"})
+    for name,p in result["primary"].items():
+        assert p["matched_event_n"] == c["primary"][name]["matched_events"]
+        assert p["matched_control_n"] == c["primary"][name]["matched_controls"]
+    assert c["fingerprint"] not in {x["fingerprint"] for x in shortlist(observed, {c["fingerprint"]})}
+    json.dumps(observed, allow_nan=False)
+
+
+def test_observed_response_requires_catalog_and_grounded_review_target():
+    from fxai.research.autonomous_market_study import validate_observed_response
+    h = validate(TEMPLATES[0])
+    c = {"fingerprint":fingerprint(h)}
+    assert validate_observed_response({"hypothesis":h,"review":None}, None, [c]) == (h,None)
+    with pytest.raises(ValueError):
+        validate_observed_response({"hypothesis":h,"review":None}, None, [])
+    previous = {"fingerprint":"prior"}
+    with pytest.raises(ValueError):
+        validate_observed_response({"hypothesis":h,"review":None}, previous, [c])
+    review = {k:"test" for k in ("finding","possible_explanation","uncertainty","next_question")}
+    _, saved = validate_observed_response({"hypothesis":h,"review":review}, previous, [c])
+    assert saved["reviewed_fingerprint"] == "prior"
+    assert saved["status"] == "unverified_interpretation"

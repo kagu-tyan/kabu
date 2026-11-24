@@ -21,16 +21,20 @@ def main():
     p.add_argument("--start-index", type=int, default=2000)
     p.add_argument("--bars", type=int, default=48)
     p.add_argument("--max-api-calls", type=int, default=12)
+    p.add_argument("--forecast-horizon", type=int, choices=(4, 8, 16), default=None,
+                   help="Fix forecast horizon in M15 bars for comparable experiments.")
     p.add_argument("--use-llm", action="store_true", help="Explicitly enable paid LLM calls; otherwise deterministic smoke.")
     a = p.parse_args()
     if not 1 <= a.max_api_calls <= 100 or not 1 <= a.bars <= 2000:
         p.error("Require 1..100 calls and 1..2000 bars per run")
     paths = load_partition_manifest(a.split_manifest)
     source = paths["research_candles"]
-    config = ReplayConfig(start_index=a.start_index, bars=a.bars, max_calls=a.max_api_calls)
+    config = ReplayConfig(start_index=a.start_index, bars=a.bars, max_calls=a.max_api_calls,
+                          forecast_horizon=a.forecast_horizon)
     usage = []
     if a.use_llm:
         llm = LLMConfig.from_env()
+        print(f"Requested model: {llm.model}; fixed horizon: {a.forecast_horizon}", flush=True)
         def decide(packet):
             result = generate_json_with_usage(SYSTEM_PROMPT, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
             usage.append({"model": result.model, "usage": result.usage})
@@ -51,6 +55,8 @@ def main():
         if event["event"] == "decision_error":
             print("Decision rejected: " + json.dumps(event, ensure_ascii=True), flush=True)
     print(json.dumps(result["metrics"], indent=2))
+    print("Forecast comparison (same scored observations):")
+    print(json.dumps(result["forecast_comparison"]["overall"], indent=2))
     print(f"Decisions attempted: {result['calls']}; stopped: {result['stopped']}; mode: {result['mode']}")
     print(f"Saved: {dest}")
     return 1 if any(e["event"]=="decision_error" for e in result["journal"]) else 0

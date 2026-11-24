@@ -157,3 +157,33 @@ def test_validation_error_diagnostic_without_raw_model_text():
     error = next(e for e in result["journal"] if e["event"] == "decision_error")
     assert error["stage"] == "model_request"
     assert "DO_NOT_LOG" not in str(error)
+
+
+def test_forecast_benchmarks_same_horizon_and_causal():
+    def decide(p):
+        raw = smoke_decision(p)
+        raw["action"] = "WAIT"
+        return raw
+    cfg = ReplayConfig(start_index=550,bars=25,max_calls=5,forecast_horizon=8)
+    data = candles()
+    result = replay(data, decide, cfg)
+    assert not result["stopped"]
+    scored = [f for f in result["forecasts"] if f["status"] == "scored"]
+    assert scored and all(f["forecast"]["horizon_bars"] == 8 for f in scored)
+    assert result["forecast_comparison"]["by_horizon"]["8"]["n"] == len(scored)
+    assert result["forecast_comparison"]["by_horizon"]["4"]["n"] == 0
+    assert result["forecast_comparison"]["overall"]["uniform_zero"]["mean_brier"] == pytest.approx(2/3)
+    assert all(f["benchmark_scores"]["uniform_zero"]["absolute_error_pips"] == abs(f["actual_pips"]) for f in scored)
+    short = replay(data, decide, ReplayConfig(start_index=550,bars=2,max_calls=1,forecast_horizon=8))
+    assert result["forecasts"][0]["benchmarks"] == short["forecasts"][0]["benchmarks"]
+
+
+def test_fixed_horizon_rejects_wrong_horizon_without_relabeling():
+    def decide(p):
+        raw = smoke_decision(p)
+        raw["forecast"]["horizon_bars"] = 4
+        return raw
+    result = replay(candles(), decide, ReplayConfig(start_index=550,bars=10,max_calls=2,forecast_horizon=8))
+    assert result["stopped"] and not result["forecasts"]
+    error = next(e for e in result["journal"] if e["event"] == "decision_error")
+    assert "fixed horizon" in error["validation_message"]

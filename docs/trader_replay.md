@@ -1,4 +1,4 @@
-# Stateful trader brain — research replay v3
+# Stateful trader brain — research replay v4
 
 This is a separate research-only path alongside autonomous strategy generation. It is NOT live trading or a validated profitable system.
 
@@ -30,3 +30,8 @@ The durable journal records explicit decision rationales, predictions, immutable
 ## Forecast feedback v2
 
 Every decision sees newly matured forecasts in chronological order, the latest resolved forecasts regardless of context similarity, pending forecast progress, recent signed forecast errors grouped by horizon, completed price moves and changes in context since the previous decision. In v3 the program attaches the newest newly matured forecast's index and predicted/actual pips directly, marked forecast_review_source=program. No newly matured result means a null review. Model-supplied copies of these fields are ignored. The model must still supply a nonempty learning_update, with Japanese explanations requested. The journal stores both the factual feedback and the model's explanation separately. This guarantees correct record linkage, not factual accuracy of the model's explanation or evidence of learning. Invalid trading decisions and missing learning_update still fail closed. Do not force a direction or a trade from recent bias. Compare v1 and v2 on identical research windows and model settings before drawing conclusions. Cross-run learning remains unimplemented.
+
+
+## Forecast benchmarking v4
+
+Use --forecast-horizon 8 for a fixed two-hour forecast experiment. The default remains adaptive horizon selection. A mismatched fixed horizon is rejected, never silently relabeled. Every accepted forecast stores two causal comparators at its own horizon: equal probabilities with zero point movement, and historical frequencies with a median point prediction from the first available context group with at least 20 matured observations (exact context, regime/phase, regime; otherwise uniform fallback). The 20-observation threshold is a heuristic. These are not trade signals. Compare model and baseline scores on identical scored observations, with separate horizon summaries; overall mixed-horizon results should not be used to compare experiments with different horizons. Historical point median targets absolute error, not expected return. No learning or profit claim follows from a small sample. The model remains responsible for forecasts and trade decisions. The journal now includes the historical aggregate evidence at decision time. Cross-run learning remains unimplemented.

@@ -15,7 +15,7 @@ import pandas as pd
 
 from fxai.research.market_context import build_market_context
 
-POLICY = "trader_replay_v3"
+POLICY = "trader_replay_v4"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
@@ -42,8 +42,11 @@ class ReplayConfig:
     max_entry_gap_pips: float = 5.0
     slippage_pips: float = 0.2
     max_drawdown_yen: float = 2000.0
+    forecast_horizon: int | None = None
 
     def validate(self):
+        if self.forecast_horizon is not None and (type(self.forecast_horizon) is not int or self.forecast_horizon not in HORIZONS):
+            raise ValueError("Invalid fixed forecast horizon")
         for name in ("start_index", "bars", "max_calls", "flat_interval", "max_hold_bars", "units"):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
@@ -82,6 +85,8 @@ def validate_decision(raw, position, config):
     forecast = raw.get("forecast")
     if not isinstance(forecast, dict) or type(forecast.get("horizon_bars")) is not int or forecast["horizon_bars"] not in HORIZONS:
         raise ValueError("Invalid forecast horizon")
+    if config.forecast_horizon is not None and forecast["horizon_bars"] != config.forecast_horizon:
+        raise ValueError("Forecast must use configured fixed horizon")
     probs = {k: _number(forecast.get(k), 0, 1) for k in ("up", "flat", "down")}
     if abs(sum(probs.values()) - 1) > 0.011:
         raise ValueError("Scenario probabilities must sum to 1")
@@ -190,6 +195,38 @@ class Experience:
         return packets
 
 
+def forecast_benchmarks(experience_packet, horizon):
+    """Pre-decision, causal comparators; not signals or calibrated probabilities.
+
+    Historical median is a simple point predictor for absolute-error comparison.
+    A fixed minimum sample count is a heuristic, not statistical significance.
+    """
+    evidence = next(p for p in experience_packet if p["horizon_bars"] == horizon)
+    uniform = {"up": 1/3, "flat": 1/3, "down": 1/3, "point_pips": 0.0}
+    historical = {**uniform, "source": "uniform_fallback", "n": 0}
+    for key in ("exact_context", "same_regime_phase", "same_regime_baseline"):
+        stats = evidence[key]
+        if stats["n"] >= 20:
+            historical = {**{k: stats[k+"_frequency"] for k in ("up", "flat", "down")},
+                          "point_pips": stats["median_move_pips"], "source": key, "n": stats["n"]}
+            break
+    return {"uniform_zero": uniform, "historical": historical}
+
+
+def forecast_score_summary(scored):
+    def avg(values):
+        return float(np.mean(values)) if values else None
+    result = {"n": len(scored), "model_brier": avg([f["brier"] for f in scored]),
+              "model_mae_pips": avg([f["absolute_error_pips"] for f in scored])}
+    for key in ("uniform_zero", "historical"):
+        result[key] = {
+            "mean_brier": avg([f["benchmark_scores"][key]["brier"] for f in scored]),
+            "mean_absolute_error_pips": avg([f["benchmark_scores"][key]["absolute_error_pips"] for f in scored])}
+    result["historical_fallback_count"] = sum(
+        f["benchmarks"]["historical"]["source"] == "uniform_fallback" for f in scored)
+    return result
+
+
 def forecast_feedback(data, index, forecasts, previous_decision):
     """Give factual feedback on matured forecasts and unfinished progress.
     
@@ -271,6 +308,10 @@ Distinguish pending progress from a completed forecast. A broad range regime can
 Use recent_completed_move_pips_by_bars and context_change to assess changes; do not simply repeat the prior narrative.
 Explain what evidence changed your expectation, or why retaining it is justified. Never mechanically chase recent errors.
 Use past market experience as evidence, not certainty. WAIT is valid; never force a trade to demonstrate learning.
+A decision to WAIT is separate from a directional forecast: a market can be more likely to fall yet offer no worthwhile entry.
+Compare current historical frequencies and observed changes before estimating probabilities and signed expected_move_pips.
+Do not reuse prior probabilities simply because the prior action was WAIT. Keeping a forecast unchanged is valid if supported by evidence.
+If fixed_forecast_horizon is not null, use that exact horizon_bars. Otherwise choose 4, 8 or 16.
 Write all explanatory text in Japanese; keep JSON keys, action names and numeric values unchanged.
 When holding, read the immutable original thesis and subsequent decisions. Compare actual progress to original and latest forecast.
 Do not automatically exit just because a forecast target is reached; reassess extension or invalidation. Do not widen risk.
@@ -410,6 +451,10 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
                 f.update(status="scored", actual_pips=actual, outcome=outcome,
                          known_at=known_at, brier=sum((f["forecast"][k]-int(k==outcome))**2 for k in ("up","flat","down")),
                          absolute_error_pips=abs(actual-f["forecast"]["expected_move_pips"]))
+                f["benchmark_scores"] = {
+                    key: {"brier": sum((base[k]-int(k==outcome))**2 for k in ("up","flat","down")),
+                          "absolute_error_pips": abs(actual-base["point_pips"])}
+                    for key, base in f["benchmarks"].items()}
         if stopped or i == end:
             break
         if calls >= config.max_calls:
@@ -442,6 +487,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
                                                  if current[k] is not None and old[k] is not None else None for k in NUMERIC}}
         packet = {"known_at": known_at, "context": current, "context_ready": bool(context.iloc[i]["context_ready"]),
                   "forecast_feedback": feedback, "context_change": context_change,
+                  "fixed_forecast_horizon": config.forecast_horizon,
                   "current_mid": float(row["close_mid"]), "spread_pips": float((row["close_ask"]-row["close_bid"])/PIP),
                   "recent_bars": recent_bars, "position": position, "recent_thoughts": list(recent),
                   "market_experience": experience.retrieve(current),
@@ -480,10 +526,16 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
                     equity.append({"known_at": data.iloc[last]["timestamp"].isoformat(), "equity_yen": cash})
             break
         decision.update(known_at=known_at, observed_context=current, origin_mid=float(row["close_mid"]), origin_index=i)
-        journal.append({"event": "decision", **decision, "forecast_feedback": feedback, "context_change": context_change})
+        benchmarks = forecast_benchmarks(packet["market_experience"], decision["forecast"]["horizon_bars"])
+        journal.append({"event": "decision", **decision, "forecast_feedback": feedback,
+                        "context_change": context_change, "forecast_benchmarks": benchmarks,
+                        "market_experience_summary": [
+                            {k: v for k, v in p.items() if k != "similar_cases"}
+                            for p in packet["market_experience"]]})
         recent.append(decision)
         forecasts.append({"index": i, "known_at_origin": known_at, "context": current,
-                          "origin_mid": float(row["close_mid"]), "forecast": decision["forecast"], "status": "pending"})
+                          "origin_mid": float(row["close_mid"]), "forecast": decision["forecast"],
+                          "benchmarks": benchmarks, "status": "pending"})
         if pos:
             pos["reviews"].append(decision)
         pending = decision
@@ -511,6 +563,10 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
             "metrics": {"trades": len(trades), "pnl_yen": cash-config.initial_cash, "max_close_drawdown_yen": drawdown,
                         "scored_forecasts": len(scored), "mean_brier": float(np.mean([f["brier"] for f in scored])) if scored else None,
                         "mean_absolute_error_pips": float(np.mean([f["absolute_error_pips"] for f in scored])) if scored else None},
+            "forecast_comparison": {"overall": forecast_score_summary(scored),
+                                    "by_horizon": {str(h): forecast_score_summary(
+                                        [f for f in scored if f["forecast"]["horizon_bars"] == h])
+                                        for h in HORIZONS}},
             "journal": journal, "trades": trades, "forecasts": forecasts, "equity": equity}
 
 
@@ -524,7 +580,7 @@ def smoke_decision(packet):
     return {"action": action, "reason": "Synthetic smoke decision only",
             "learning_update": "Synthetic feedback acknowledgment only",
             "difference_from_expectation": "Test chronological review", "forecast": {
-                "horizon_bars": 4, "up": .33, "flat": .34, "down": .33, "expected_move_pips": 0},
+                "horizon_bars": packet.get("fixed_forecast_horizon") or 4, "up": .33, "flat": .34, "down": .33, "expected_move_pips": 0},
             "thesis": "Synthetic test", "invalidation": "Synthetic test", "extension_condition": "Synthetic test",
             "risk_pips": min(8.0, packet["risk_limits"]["max_risk_pips"]),
             "updated_expectation": "Test holding continuity", "protective_price": None}

@@ -1,0 +1,83 @@
+"""Market context baseline; inputs must be completed, continuous M15 candles."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from fxai.research.market_regime import classify_market_regime
+
+
+def build_market_context(candles: pd.DataFrame) -> pd.DataFrame:
+    data = candles.sort_values("timestamp").reset_index(drop=True)
+    result = classify_market_regime(data)
+    c, o, h, l = (data[f"{name}_mid"].astype(float) for name in ("close", "open", "high", "low"))
+    if not np.isfinite(o).all() or ((h < pd.concat([c, o], axis=1).max(axis=1)) | (l > pd.concat([c, o], axis=1).min(axis=1))).any():
+        raise ValueError("Invalid OHLC")
+    prev = c.shift(1)
+    tr = pd.concat([h-l, (h-prev).abs(), (l-prev).abs()], axis=1).max(axis=1)
+    atr = tr.rolling(14).mean().replace(0, np.nan)
+    body = c-o
+    span = (h-l).replace(0, np.nan)
+    result["body_balance"] = body.rolling(8).sum() / body.abs().rolling(8).sum().replace(0, np.nan)
+    result["upper_wick_ratio"] = ((h-pd.concat([c,o], axis=1).max(axis=1))/span).rolling(8).mean()
+    result["lower_wick_ratio"] = ((pd.concat([c,o], axis=1).min(axis=1)-l)/span).rolling(8).mean()
+    for n in (4,16,96):
+        result[f"momentum_{n}"] = c.diff(n)/atr
+        result[f"momentum_change_{n}"] = result[f"momentum_{n}"].diff(4)
+    delta = c.diff()
+    gain = delta.clip(lower=0).rolling(14).mean()
+    loss = (-delta.clip(upper=0)).rolling(14).mean()
+    result["rsi"] = (100*gain/(gain+loss).replace(0,np.nan)).mask((gain+loss).eq(0),50)
+    result["rsi_change"] = result["rsi"].diff(4)
+    macd = c.ewm(span=12,adjust=False,min_periods=12).mean()-c.ewm(span=26,adjust=False,min_periods=26).mean()
+    result["macd_hist_atr"] = (macd-macd.ewm(span=9,adjust=False,min_periods=9).mean())/atr
+    result["macd_hist_change"] = result["macd_hist_atr"].diff(4)
+    prior_high = h.shift(1).rolling(16).max()
+    prior_low = l.shift(1).rolling(16).min()
+    result["break_high"] = c.gt(prior_high)
+    result["break_low"] = c.lt(prior_low)
+    result["pullback_atr"] = (h.rolling(96).max()-c)/atr
+    result["rebound_atr"] = (c-l.rolling(96).min())/atr
+    direction = result["market_regime"]
+    phase = pd.Series("uncertain",index=c.index)
+    phase.loc[direction.eq("range")] = "range"
+    phase.loc[direction.eq("transition_candidate")] = "transition_candidate"
+    m = result["momentum_4"]
+    change = result["momentum_change_4"]
+    for sign, trend in ((1,"up"),(-1,"down")):
+        active = direction.eq(trend) & m.notna() & change.notna()
+        aligned = sign*m
+        acceleration = sign*change
+        phase.loc[active & aligned.lt(0)] = "countertrend"
+        phase.loc[active & aligned.ge(0) & acceleration.lt(0)] = "weakening"
+        phase.loc[active & aligned.ge(0) & acceleration.ge(0)] = "continuation"
+        phase.loc[active & aligned.gt(0) & (sign*m.shift(4)).lt(0)] = "resumption_candidate"
+        broken = result["break_low"] if sign == 1 else result["break_high"]
+        phase.loc[active & broken] = "structure_break_candidate"
+    result["market_phase"] = phase
+    result["previous_phase"] = phase.shift(1).fillna("uncertain")
+    result["context_ready"] = direction.ne("unknown") & result[["momentum_4","momentum_change_4","rsi_change","macd_hist_change","regime_volatility_ratio"]].notna().all(axis=1)
+    return result
+
+
+def summarize_outcomes(candles: pd.DataFrame, *, horizon: int = 8, threshold_pips: float = 5, pip_size: float = 0.01) -> pd.DataFrame:
+    """Descriptive training-only frequencies, not calibrated probabilities.
+    
+    Pass only the training partition. Overlapping observations are dependent.
+    """
+    if horizon <= 0 or threshold_pips <= 0 or pip_size <= 0:
+        raise ValueError("Positive horizon, threshold and pip size required")
+    data = candles.sort_values("timestamp").reset_index(drop=True)
+    context = build_market_context(data)
+    future = (data["close_mid"].shift(-horizon)-data["close_mid"])/pip_size
+    valid = context["context_ready"] & future.notna()
+    sample = context.loc[valid,["market_regime","market_phase","regime_volatility"]].copy()
+    sample["up"] = future.loc[valid].ge(threshold_pips)
+    sample["down"] = future.loc[valid].le(-threshold_pips)
+    sample["flat"] = ~(sample["up"] | sample["down"])
+    sample["return_pips"] = future.loc[valid]
+    return sample.groupby(["market_regime","market_phase","regime_volatility"]).agg(
+        observations=("up","size"), up_frequency=("up","mean"),
+        down_frequency=("down","mean"), flat_frequency=("flat","mean"),
+        mean_return_pips=("return_pips","mean")
+    ).reset_index()

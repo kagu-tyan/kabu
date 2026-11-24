@@ -85,3 +85,43 @@ def test_forecast_matures_even_after_call_limit():
     assert result["calls"] == 1
     assert result["forecasts"][0]["status"] == "scored"
     assert result["metrics"]["scored_forecasts"] == 1
+
+
+def test_feedback_reviews_new_results_and_never_future():
+    packets = []
+    def decide(p):
+        packets.append(p)
+        raw = smoke_decision(p)
+        raw["action"] = "WAIT"
+        raw["forecast"]["horizon_bars"] = 8
+        return raw
+    result = replay(candles(), decide, ReplayConfig(start_index=550,bars=25,max_calls=6))
+    assert not result["stopped"]
+    assert len(packets) >= 3
+    assert packets[0]["forecast_feedback"]["required_review"] is None
+    assert packets[0]["context_change"] is None
+    assert packets[1]["forecast_feedback"]["required_review"] is None
+    assert packets[1]["forecast_feedback"]["pending_progress"][0]["elapsed_bars"] == 4
+    assert packets[2]["forecast_feedback"]["required_review"]["forecast_index"] == 550
+    assert packets[2]["forecast_feedback"]["recent_bias_by_horizon"][0]["n"] == 1
+    for p in packets:
+        for f in p["forecast_feedback"]["latest_resolved"]:
+            assert pd.Timestamp(f["resolved_at"]) <= pd.Timestamp(p["known_at"])
+            assert f["actual_minus_predicted_pips"] == pytest.approx(f["actual_pips"]-f["predicted_pips"], abs=.0002)
+        for f in p["forecast_feedback"]["pending_progress"]:
+            assert f["elapsed_bars"] < f["horizon_bars"]
+    decisions = [e for e in result["journal"] if e["event"] == "decision"]
+    assert decisions[2]["forecast_review"]["forecast_index"] == 550
+    assert decisions[2]["forecast_feedback"]["required_review"] is not None
+
+
+def test_feedback_rejects_invented_or_wrong_review():
+    from fxai.research.trader_replay import validate_forecast_review
+    with pytest.raises(ValueError):
+        validate_forecast_review({"forecast_review": {"forecast_index": 1}, "learning_update": "test"}, {"required_review": None})
+    feedback = {"required_review": {"forecast_index": 550, "predicted_pips": 0.0, "actual_pips": -6.6}}
+    raw = {"forecast_review": {"forecast_index": 550, "predicted_pips": 0.0, "actual_pips": 6.6}, "learning_update": "test"}
+    with pytest.raises(ValueError):
+        validate_forecast_review(raw, feedback)
+    raw["forecast_review"]["actual_pips"] = -6.6
+    assert validate_forecast_review(raw, feedback)["forecast_review"]["actual_pips"] == -6.6

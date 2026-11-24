@@ -1,4 +1,4 @@
-# Stateful trader brain — research replay v1
+# Stateful trader brain — research replay v2
 
 This is a separate research-only path alongside autonomous strategy generation. It is NOT live trading or a validated profitable system.
 
@@ -25,3 +25,8 @@ Only research candles are replayed. At completed M15 bar close, compute causal c
 Flat decisions are spaced; holding decisions happen on each completed candle. HOLD is distinct from WAIT and EXIT. Execution uses next open, bid/ask and configured slippage. Hard stop checks executable OHLC, worsened open fill on gaps; stop cannot loosen. Independent exposure, spread, entry-gap, drawdown, holding time and call limits apply. No new entry without budget for a review. Predetermined replay/holding exits use close proxies; exhausted decision budgets exit at the next open and remaining bars are observed without further calls to mature forecasts; gap/data/invalid-decision exits are conservative proxies, not exact tick execution. M15 cannot resolve all intrabar paths; losses may exceed limits on gaps. No margin, swap, commissions or live execution model. Cash sizing is fixed. No guarantee of safe exits.
 
 The durable journal records explicit decision rationales, predictions, immutable original plan, reviews, outcomes and numerical reflection. This is not private model reasoning or neural weight training. Memory retrieval is online inside one replay; cross-run knowledge promotion and verified research conclusions are not yet implemented. Do not load later-run records into earlier replay windows. Next stage: autonomous market-behavior hypothesis testing with matched baselines, chronological replication and uncertainty; persistent time-indexed verified knowledge; retrospective GPT reflection with evidence; fixed-plan comparison and untouched forward evaluation. Selection/final partitions remain excluded from model prompts.
+
+
+## Forecast feedback v2
+
+Every decision sees newly matured forecasts in chronological order, the latest resolved forecasts regardless of context similarity, pending forecast progress, recent signed forecast errors grouped by horizon, completed price moves and changes in context since the previous decision. The newest newly matured forecast must be explicitly acknowledged by index and predicted/actual pips; invented or mismatched reviews fail closed. No newly matured result means a null review. The journal stores the actual feedback packet and the model's explicit learning_update, with Japanese explanations requested. This checks factual acknowledgment, not whether the model truly learned or whether forecast quality improved. Do not force a direction or a trade from recent bias. Compare v1 and v2 on identical research windows and model settings before drawing conclusions. Cross-run learning remains unimplemented.

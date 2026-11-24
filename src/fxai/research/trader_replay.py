@@ -15,7 +15,7 @@ import pandas as pd
 
 from fxai.research.market_context import build_market_context
 
-POLICY = "trader_replay_v1"
+POLICY = "trader_replay_v2"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
@@ -190,15 +190,96 @@ class Experience:
         return packets
 
 
+def forecast_feedback(data, index, forecasts, previous_decision):
+    """Give factual feedback on matured forecasts and unfinished progress.
+    
+    All outcomes must already be known at the current completed bar.
+    Never treat partial progress as the final forecast error.
+    """
+    now = data.iloc[index]["timestamp"]
+    mid = float(data.iloc[index]["close_mid"])
+    previous_index = previous_decision["origin_index"] if previous_decision else -1
+    scored = sorted(
+        (f for f in forecasts if f["status"] == "scored"
+         and f["index"] + f["forecast"]["horizon_bars"] <= index),
+        key=lambda f: (f["index"] + f["forecast"]["horizon_bars"], f["index"]),
+    )
+    def summary(f):
+        predicted = f["forecast"]["expected_move_pips"]
+        return {"forecast_index": f["index"], "origin": f["known_at_origin"],
+                "resolved_at": f["known_at"], "horizon_bars": f["forecast"]["horizon_bars"],
+                "predicted_pips": round(predicted, 4), "actual_pips": round(f["actual_pips"], 4),
+                "actual_minus_predicted_pips": round(f["actual_pips"]-predicted, 4),
+                "outcome": f["outcome"],
+                "probabilities": {k: f["forecast"][k] for k in ("up", "flat", "down")},
+                "brier": round(f["brier"], 6)}
+    new = [summary(f) for f in scored
+           if f["index"] + f["forecast"]["horizon_bars"] > previous_index]
+    pending = []
+    for f in forecasts[-16:]:
+        elapsed = index - f["index"]
+        if (f["status"] == "pending" and 0 < elapsed < f["forecast"]["horizon_bars"]
+                and now - data.iloc[f["index"]]["timestamp"] == STEP*elapsed):
+            pending.append({"forecast_index": f["index"], "origin": f["known_at_origin"],
+                            "elapsed_bars": elapsed, "horizon_bars": f["forecast"]["horizon_bars"],
+                            "predicted_final_pips": f["forecast"]["expected_move_pips"],
+                            "actual_so_far_pips": round((mid-f["origin_mid"])/PIP, 4)})
+    bias = []
+    for h in HORIZONS:
+        group = [f for f in scored if f["forecast"]["horizon_bars"] == h][-8:]
+        if group:
+            bias.append({"horizon_bars": h, "n": len(group),
+                         "mean_predicted_pips": round(float(np.mean([f["forecast"]["expected_move_pips"] for f in group])), 4),
+                         "mean_actual_pips": round(float(np.mean([f["actual_pips"] for f in group])), 4),
+                         "mean_actual_minus_predicted_pips": round(float(np.mean([f["actual_pips"]-f["forecast"]["expected_move_pips"] for f in group])), 4),
+                         "outcome_counts": {k: sum(f["outcome"] == k for f in group) for k in ("up","flat","down")}})
+    moves = {}
+    for h in HORIZONS:
+        if index >= h and now-data.iloc[index-h]["timestamp"] == STEP*h:
+            moves[str(h)] = round((mid-float(data.iloc[index-h]["close_mid"]))/PIP, 4)
+    return {"newly_resolved": new, "latest_resolved": [summary(f) for f in scored[-6:]],
+            "required_review": new[-1] if new else None, "pending_progress": pending,
+            "recent_bias_by_horizon": bias, "recent_completed_move_pips_by_bars": moves,
+            "warning": "Recent forecasts can overlap and are not independent. Bias is diagnostic, not a direction signal. Pending progress is not a final outcome."}
+
+
+def validate_forecast_review(raw, feedback):
+    """Require acknowledgment of the newest newly matured forecast, not invented history."""
+    expected = feedback["required_review"]
+    review = raw.get("forecast_review")
+    if expected is None:
+        if "forecast_review" not in raw or review is not None:
+            raise ValueError("No newly resolved forecast to review")
+    else:
+        if (not isinstance(review, dict) or type(review.get("forecast_index")) is not int
+                or review["forecast_index"] != expected["forecast_index"]):
+            raise ValueError("Review must identify the required forecast")
+        for k in ("predicted_pips", "actual_pips"):
+            if abs(_number(review.get(k), -1000000, 1000000)-expected[k]) > 0.051:
+                raise ValueError("Forecast review numbers disagree with observed evidence")
+        # Store program-verified facts, not model-generated copies.
+        review = {k: expected[k] for k in ("forecast_index", "predicted_pips", "actual_pips")}
+    return {"forecast_review": review, "learning_update": _text(raw.get("learning_update"))}
+
+
 SYSTEM_PROMPT = """You are an experimental AUD/JPY trader in a historical simulation, not a live broker.
 Observe, forecast, and manage an entire trade, including revision and exit. Never assume similar markets are identical.
 The observation is at the close of a completed M15 bar. All memory is past evidence, not a causal law.
 Consider similarities AND differences, costs, alternative outcomes, uncertainty and whether to abstain.
+Before deciding, inspect forecast_feedback. Use newly_resolved and recent_bias_by_horizon to identify actual errors.
+Do not claim a prior prediction that is not in the record. At the first decision there is no prior self-forecast.
+Distinguish pending progress from a completed forecast. A broad range regime can still contain directional moves.
+Use recent_completed_move_pips_by_bars and context_change to assess changes; do not simply repeat the prior narrative.
+Explain what evidence changed your expectation, or why retaining it is justified. Never mechanically chase recent errors.
+Use past market experience as evidence, not certainty. WAIT is valid; never force a trade to demonstrate learning.
+Write all explanatory text in Japanese; keep JSON keys, action names and numeric values unchanged.
 When holding, read the immutable original thesis and subsequent decisions. Compare actual progress to original and latest forecast.
 Do not automatically exit just because a forecast target is reached; reassess extension or invalidation. Do not widen risk.
 Return only a JSON object:
 action: WAIT/BUY/SELL when flat, HOLD/EXIT when holding.
 reason and difference_from_expectation: nonempty explicit explanations, each <=600 characters.
+forecast_review: null if forecast_feedback.required_review is null; otherwise an object with forecast_index (integer), predicted_pips and actual_pips (numbers copied from required_review).
+learning_update: Japanese explanation <=600 characters of the evidence, what was wrong or still unknown, and what changes or stays in the new forecast. If no new result, explicitly say so; use current observations without inventing a completed review.
 forecast: {horizon_bars:4 or 8 or 16, up: probability, flat: probability, down: probability, expected_move_pips: signed number}.
 Probabilities sum to 1. Up means midpoint rises >=5 pips at horizon, down falls >=5, flat otherwise.
 For BUY/SELL also give thesis, invalidation, extension_condition (strings <=600 chars) and risk_pips within allowed bounds.
@@ -350,7 +431,17 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
         similar_forecasts = sorted(scored, key=lambda f: (-relation(f["context"]), -f["index"]))[:4]
         recent_bars = [{"bar": r["timestamp"].isoformat(), **{k: float(r[k]) for k in ("open_mid","high_mid","low_mid","close_mid")}}
                        for _,r in data.iloc[max(0,i-15):i+1].iterrows()]
+        previous = recent[-1] if recent else None
+        feedback = forecast_feedback(data, i, forecasts, previous)
+        context_change = None
+        if previous:
+            old = previous["observed_context"]
+            context_change = {"since": previous["known_at"],
+                              "categories": {k: {"before": old[k], "now": current[k]} for k in KEYS},
+                              "numeric_deltas": {k: round(current[k]-old[k], 5)
+                                                 if current[k] is not None and old[k] is not None else None for k in NUMERIC}}
         packet = {"known_at": known_at, "context": current, "context_ready": bool(context.iloc[i]["context_ready"]),
+                  "forecast_feedback": feedback, "context_change": context_change,
                   "current_mid": float(row["close_mid"]), "spread_pips": float((row["close_ask"]-row["close_bid"])/PIP),
                   "recent_bars": recent_bars, "position": position, "recent_thoughts": list(recent),
                   "market_experience": experience.retrieve(current),
@@ -362,7 +453,9 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
                   "evidence_warning": "Matured midpoint observations; nonoverlapping anchors per horizon do not imply independence. Descriptive frequencies, not executable returns."}
         calls += 1
         try:
-            decision = validate_decision(decide(packet), pos, config)
+            raw = decide(packet)
+            decision = validate_decision(raw, pos, config)
+            decision.update(validate_forecast_review(raw, feedback))
         except Exception as exc:
             # Do not expose HTTP headers or secrets. Fail closed at next open.
             journal.append({"known_at": known_at, "event": "decision_error", "error_type": type(exc).__name__})
@@ -374,7 +467,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
                     equity.append({"known_at": data.iloc[last]["timestamp"].isoformat(), "equity_yen": cash})
             break
         decision.update(known_at=known_at, observed_context=current, origin_mid=float(row["close_mid"]), origin_index=i)
-        journal.append({"event": "decision", **decision})
+        journal.append({"event": "decision", **decision, "forecast_feedback": feedback, "context_change": context_change})
         recent.append(decision)
         forecasts.append({"index": i, "known_at_origin": known_at, "context": current,
                           "origin_mid": float(row["close_mid"]), "forecast": decision["forecast"], "status": "pending"})
@@ -415,7 +508,10 @@ def smoke_decision(packet):
         action = "EXIT" if len(packet["position"]["reviews"]) >= 2 else "HOLD"
     elif packet["context_ready"] and packet["context"]["market_regime"] in ("up", "down"):
         action = "BUY" if packet["context"]["market_regime"] == "up" else "SELL"
+    required = packet["forecast_feedback"]["required_review"]
+    review = None if required is None else {k: required[k] for k in ("forecast_index", "predicted_pips", "actual_pips")}
     return {"action": action, "reason": "Synthetic smoke decision only",
+            "forecast_review": review, "learning_update": "Synthetic feedback acknowledgment only",
             "difference_from_expectation": "Test chronological review", "forecast": {
                 "horizon_bars": 4, "up": .33, "flat": .34, "down": .33, "expected_move_pips": 0},
             "thesis": "Synthetic test", "invalidation": "Synthetic test", "extension_condition": "Synthetic test",

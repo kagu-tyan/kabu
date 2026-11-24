@@ -10,7 +10,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd
-from fxai.research.autonomous_market_study import POLICY, WORKFLOW, ATOMS, SCOPES, BASES, OBSERVATION_PROMPT, Research, validate, fingerprint, brief, shortlist, validate_observed_response
+from fxai.research.autonomous_market_study import POLICY, WORKFLOW, ATOMS, SCOPES, BASES, PATH_PROMPT, Research, validate, fingerprint, brief, shortlist, validate_path_response
+from fxai.research.market_path import QUESTIONS, PATH_POLICY
 from fxai.research.market_study import POLICY as BASELINE_POLICY
 from fxai.research.partitions import load_partition_manifest, file_sha256
 from fxai.research.llm import LLMConfig, generate_json_with_usage
@@ -78,7 +79,7 @@ def main():
             p.error("Dataset exploration limit reached; independent validation is required")
         llm = replace(LLMConfig.from_env(), reasoning_effort=a.reasoning_effort,
                       max_completion_tokens=a.max_completion_tokens) if a.use_llm else None
-        report = {"policy": POLICY, "workflow": WORKFLOW, "data_role": "research", "mode": mode,
+        report = {"policy": POLICY, "workflow": WORKFLOW, "path_policy": PATH_POLICY, "data_role": "research", "mode": mode,
                   "research_candles_sha256": digest, "baseline_report_sha256": file_sha256(a.baseline_report),
                   "known_at": known, "rounds": [], "prior_experiments": len(history),
                   "model_settings": {"model": llm.model, "reasoning_effort": llm.reasoning_effort,
@@ -124,11 +125,16 @@ def main():
                               "candidate_catalog": catalog, "previous_result": previous,
                               "prior_interpretations": reviews[-5:],
                               "baseline_research": baseline_memory,
-                              "prior_research": list(history.values())[-12:],
+                              "prior_research": [{k:v for k,v in r.items() if k != "path_study"} for r in list(history.values())[-12:]],
+                              "recent_path_research": [{"fingerprint":r["fingerprint"],"hypothesis":r["hypothesis"],
+                                  "question":r["path_study"]["question"],"evidence":r["path_study"]["evidence"],
+                                  "primary":{p:v["question_values"] for p,v in r["path_study"]["primary"].items()}}
+                                  for r in list(history.values())[-6:] if "path_study" in r],
+                              "path_questions": QUESTIONS,
                               "tested_comparisons": [{"scope": r["hypothesis"]["scope"], "base": r["hypothesis"]["base"],
                                  "conditions": r["hypothesis"]["conditions"], "horizon_bars": r["hypothesis"]["horizon_bars"]} for r in history.values()],
                               "remaining_dataset_experiments": MAX_DATASET_EXPERIMENTS-len(history)}
-                    response = generate_json_with_usage(OBSERVATION_PROMPT, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
+                    response = generate_json_with_usage(PATH_PROMPT, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
                     event["usage"] = response.usage
                     event["model"] = response.model
                     raw = response.payload
@@ -136,9 +142,11 @@ def main():
                     c = catalog[0]
                     raw = {"hypothesis": {**{k: c[k] for k in ("scope", "base", "conditions", "horizon_bars")},
                                           "direction": "down", "rationale": "Offline support plumbing check, not a research recommendation."},
+                           "path_question": {"metric":list(QUESTIONS)[i], "expected_difference":"higher", "rationale":"Synthetic path plumbing check."},
                            "review": {k: "Synthetic smoke review only." for k in ("finding", "possible_explanation", "uncertainty", "next_question")} if previous else None}
                 stage = "validation"
-                h, review = validate_observed_response(raw, previous, catalog)
+                h, review, question = validate_path_response(raw, previous, catalog)
+                event["path_question"] = question
                 if review:
                     event["review"] = review
                     reviews.append(review)
@@ -151,7 +159,7 @@ def main():
                     event["status"] = "duplicate"
                 else:
                     stage = "evaluation"
-                    result = research.evaluate(h)
+                    result = research.evaluate(h, question)
                     event.update(status="evaluated", result=result)
                     history[key] = brief(result)
                 print(f"Round {i+1}: {h['scope']} / {h['base']} / {h['conditions']} / {h['direction']} / {h['horizon_bars']} bars", flush=True)
@@ -163,6 +171,21 @@ def main():
                             delta = (f"{h['direction']}_delta={100*m['difference'][h['direction']]:+.1f}pp "
                                      f"return_delta={m['difference']['return_pips']:+.2f}pips") if m else "no match"
                             print(f"    {label}/{period}: matched={stats['matched_event_n']} controls={stats['matched_control_n']} {delta}", flush=True)
+                    path = result["path_study"]
+                    metric = question["metric"]
+                    print(f"  Path: {metric} / {question['expected_difference']} / {path['evidence']['status']}", flush=True)
+                    for label in ("primary","overlapping_sensitivity"):
+                        for period, stats in path[label].items():
+                            m = stats["matched"]
+                            if not m:
+                                print(f"    path/{label}/{period}: no match", flush=True)
+                                continue
+                            e,c = m["event"],m["control"]
+                            detail = stats["raw_matched_event"]
+                            timing = detail["timing_bars"]["first_favorable_bar"]["p50"]
+                            print(f"    path/{label}/{period}: event={100*e[metric]:.1f}% control={100*c[metric]:.1f}% delta={100*m['difference'][metric]:+.1f}pp", flush=True)
+                            print(f"      favorable/adverse first={100*e['favorable_first_10']:.1f}%/{100*e['adverse_first_10']:.1f}% ambiguous={100*e['same_bar_both_10']:.1f}% neither={100*e['neither_10']:.1f}% median_favorable_bar={timing} adverse_p90={detail['excursions_pips']['adverse_excursion']['p90']:.1f}pips", flush=True)
+                            print(f"      close10_n={detail['close10_n']} after_close10={detail['after_close10']}", flush=True)
                 else:
                     print("  duplicate; skipped", flush=True)
             except Exception as exc:

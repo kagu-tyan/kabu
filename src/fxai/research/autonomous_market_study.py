@@ -7,9 +7,10 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 from fxai.research.market_study import HORIZONS, MATCH, observations, compare, evidence_status
+from fxai.research.market_path import PATH_POLICY, QUESTIONS, attach_paths, compare_paths, path_screen
 
 POLICY = "autonomous_market_study_v1"
-WORKFLOW = "observed_research_v2"
+WORKFLOW = "path_research_v3"
 # Fixed vocabulary and thresholds; models cannot supply code or tune numbers.
 ATOMS = {
     "break_low": ("break_low", "eq", True),
@@ -80,7 +81,7 @@ def atom(frame, name):
     return valid, series.le(value) if op == "le" else series.ge(value)
 
 
-def evaluate(frame, hypothesis):
+def evaluate(frame, hypothesis, path_question=None):
     h = validate(hypothesis)
     pool = frame.loc[frame["market_regime"].isin(SCOPES[h["scope"]])].copy()
     if h["base"] != "any":
@@ -103,8 +104,20 @@ def evaluate(frame, hypothesis):
     status = evidence["status"] if not reasons else ("inconclusive" if any("insufficient_support" in r for r in reasons) else "not_replicated")
     def compact(periods):
         return {p: {k: v for k,v in r.items() if k != "strata"} for p,r in periods.items()}
-    return {"hypothesis": h, "fingerprint": fingerprint(h), "status": status, "reasons": reasons,
-            "primary": compact(a), "overlapping_sensitivity": compact(b)}
+    result = {"hypothesis": h, "fingerprint": fingerprint(h), "status": status, "reasons": reasons,
+              "primary": compact(a), "overlapping_sensitivity": compact(b)}
+    if path_question is not None:
+        question = validate_path_question(path_question)
+        metric = question["metric"]
+        def paths(data):
+            return {p: compare_paths(data.loc[data["period"].eq(p)], h["direction"], metric) for p in ("earlier","later")}
+        pa,pb = paths(primary),paths(pool)
+        result["path_study"] = {"policy":PATH_POLICY,"question":question,
+            "direction":h["direction"],"primary":pa,"overlapping_sensitivity":pb,
+            "evidence":path_screen(pa,pb,metric,question["expected_difference"],
+                                   {"primary":a,"overlapping_sensitivity":b}),
+            "warning":"Midpoint paths, not executable trades. Same-bar order unknown. Conditional close10 statistics are raw matched samples, not weighted causal effects."}
+    return result
 
 
 def brief(record):
@@ -113,24 +126,46 @@ def brief(record):
                        "matched_controls": p["matched_control_n"], "months": len(p["monthly"]),
                        "difference": p["matched"]["difference"] if p["matched"] else None}
                 for name,p in periods.items()}
-    return {"hypothesis": record["hypothesis"], "fingerprint": record["fingerprint"],
-            "status": record["status"], "reasons": record["reasons"],
-            "primary": compact(record["primary"]), "overlapping_sensitivity": compact(record["overlapping_sensitivity"])}
+    result = {"hypothesis": record["hypothesis"], "fingerprint": record["fingerprint"],
+              "status": record["status"], "reasons": record["reasons"],
+              "primary": compact(record["primary"]), "overlapping_sensitivity": compact(record["overlapping_sensitivity"])}
+    if "path_study" in record:
+        path = record["path_study"]
+        metric = path["question"]["metric"]
+        result["path_study"] = {k:path[k] for k in ("policy","question","direction","evidence","warning")}
+        for label in ("primary","overlapping_sensitivity"):
+            result["path_study"][label] = {}
+            for period,p in path[label].items():
+                m = p["matched"]
+                result["path_study"][label][period] = {
+                    "matched_events":p["matched_event_n"],"matched_controls":p["matched_control_n"],
+                    "question_values":{side:m[side][metric] for side in ("event","control","difference")} if m else None,
+                    "difference":m["difference"] if m else None,
+                    "event_details":p.get("raw_matched_event"),
+                    "control_close10":p.get("raw_matched_control",{}).get("after_close10")}
+    return result
 
 
 class Research:
     def __init__(self, candles):
         self.candles = candles
         self.frames = {}
+        self.path_frames = {}
 
     def frame(self, horizon):
         if horizon not in self.frames:
             self.frames[horizon] = observations(self.candles, horizon, all_anchors=True, all_regimes=True)
         return self.frames[horizon]
 
-    def evaluate(self, raw):
+    def evaluate(self, raw, path_question=None):
         h = validate(raw)
-        return evaluate(self.frame(h["horizon_bars"]), h)
+        horizon = h["horizon_bars"]
+        frame = self.frame(horizon)
+        if path_question is not None:
+            if horizon not in self.path_frames:
+                self.path_frames[horizon] = attach_paths(self.candles, frame, horizon)
+            frame = self.path_frames[horizon]
+        return evaluate(frame, h, path_question)
 
     def observe(self):
         return observe({h: self.frame(h) for h in HORIZONS})
@@ -265,3 +300,29 @@ def validate_observed_response(raw, previous, catalog):
         raise ValueError("Invalid review text")
     return h, {"reviewed_fingerprint": previous["fingerprint"], "status": "unverified_interpretation",
                **{k: v.strip() for k,v in review.items()}}
+
+
+def validate_path_question(raw):
+    if not isinstance(raw,dict) or set(raw) != {"metric","expected_difference","rationale"}:
+        raise ValueError("Invalid path question fields")
+    if not isinstance(raw["metric"],str) or raw["metric"] not in QUESTIONS or raw["expected_difference"] not in ("higher","lower"):
+        raise ValueError("Invalid path question")
+    if not isinstance(raw["rationale"],str) or not 1 <= len(raw["rationale"].strip()) <= 600:
+        raise ValueError("Invalid path rationale")
+    return {**raw,"rationale":raw["rationale"].strip()}
+
+
+PATH_PROMPT = OBSERVATION_PROMPT + """
+追加課題：終点の方向だけでなく、そこに至る値動きの過程を研究する。
+JSONの最上位に path_question を必ず追加する。形式は {"metric":"path_questions辞書のキー1つ","expected_difference":"higherまたはlower","rationale":"日本語600文字以内"}。
+hypothesis.direction を基準に予想方向をプラス、逆方向をマイナスとする。path_questionは同じ母集団で事前に予想する比較差。終点の予想と過程の予想は別々に検証される。
+10/20pipsは研究用の固定閾値であり、注文価格や損切り幅ではない。同じ15分足で上下10pipsに触れた場合は順序不明。close10_then_close20とclose10_then_originは10pips以上の終値を確認した後、別の足の終値でどちらが先に起きたか。全事例を分母とする。最初の終値が20pips以上でも後続足を必要とする。未解決は未解決のまま扱う。
+previous_resultにpath_studyがある場合、reviewでは選んだ過程の指標を必ず考察し、終点結果との違い、逆方向への動き、順序不明、条件付き標本数など関連する限界を確認する。古い記録に過程の結果がなければ推測で補わない。
+過程の一貫した符号は探索的な記述であり、取引利益や安全な出口の証明ではない。未来の値動きは検証ラベルのみ。"""
+
+
+def validate_path_response(raw, previous, catalog):
+    if not isinstance(raw,dict) or set(raw) != {"hypothesis","review","path_question"}:
+        raise ValueError("Expected hypothesis, review and path question")
+    h,review = validate_observed_response({k:raw[k] for k in ("hypothesis","review")},previous,catalog)
+    return h,review,validate_path_question(raw["path_question"])

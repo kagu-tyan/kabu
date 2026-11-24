@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from collections import deque
+from copy import deepcopy
 import math
 from typing import Callable
 
@@ -15,7 +16,7 @@ import pandas as pd
 
 from fxai.research.market_context import build_market_context
 
-POLICY = "trader_replay_v5"
+POLICY = "trader_replay_v6"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
@@ -43,8 +44,11 @@ class ReplayConfig:
     slippage_pips: float = 0.2
     max_drawdown_yen: float = 2000.0
     forecast_horizon: int | None = None
+    max_reflection_calls: int = 0
 
     def validate(self):
+        if type(self.max_reflection_calls) is not int or not 0 <= self.max_reflection_calls <= 100:
+            raise ValueError("Invalid reflection call budget")
         if self.forecast_horizon is not None and (type(self.forecast_horizon) is not int or self.forecast_horizon not in HORIZONS):
             raise ValueError("Invalid fixed forecast horizon")
         for name in ("start_index", "bars", "max_calls", "flat_interval", "max_hold_bars", "units"):
@@ -309,6 +313,7 @@ Distinguish pending progress from a completed forecast. A broad range regime can
 Use recent_completed_move_pips_by_bars and context_change to assess changes; do not simply repeat the prior narrative.
 Explain what evidence changed your expectation, or why retaining it is justified. Never mechanically chase recent errors.
 Use past market experience as evidence, not certainty. WAIT is valid; never force a trade to demonstrate learning.
+If completed trade self-reviews are supplied, consider their conditional lessons and uncertainty alongside current evidence. They are unverified hypotheses, not mandatory trading rules.
 A decision to WAIT is separate from a directional forecast: a market can be more likely to fall yet offer no worthwhile entry.
 Compare current historical frequencies and observed changes before estimating probabilities and signed expected_move_pips.
 Do not reuse prior probabilities simply because the prior action was WAIT. Keeping a forecast unchanged is valid if supported by evidence.
@@ -330,13 +335,36 @@ No invented probabilities from small samples; uncertainty is allowed. No promise
 Size, hard stop, drawdown and execution are controlled outside you. A WAIT also produces a forecast."""
 
 
-def replay(candles, decide: Callable[[dict], dict], config=None):
+REFLECTION_FIELDS = ("entry_assessment", "management_assessment", "exit_assessment",
+                     "forecast_assessment", "lesson", "applicability", "uncertainty", "test_hypothesis")
+REFLECTION_PROMPT = """You are the same experimental AUD/JPY trader reviewing one completed trade.
+Review only the supplied evidence. A profitable trade may contain mistakes; a losing trade may be well managed.
+Separate the original plan, proposed stop changes, actually applied stops, executable fills, and completed forecasts.
+Do not treat an unfinished forecast or intrabar price movement as a completed forecast.
+No exit-bar OHLC or post-exit price path is supplied; do not invent it or assert a better counterfactual fill.
+Assess whether the entry, management and exit followed the thesis and risk plan, and how the forecasts differed from observed results.
+Identify a specific conditional lesson, its applicable market context, reasons it may fail, and a falsifiable hypothesis for future research.
+A single trade cannot establish an edge or a causal market law. The lesson is provisional, not a mandatory trading rule.
+Return only one JSON object with all eight fields: entry_assessment, management_assessment, exit_assessment,
+forecast_assessment, lesson, applicability, uncertainty, test_hypothesis.
+Each field must be a nonempty Japanese explanation of at most 600 characters. No trade instructions or executable code."""
+
+
+def validate_self_review(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("Reflection must be an object")
+    return {key: _text(raw.get(key)) for key in REFLECTION_FIELDS}
+
+
+def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Callable[[dict], dict] | None = None):
     """Return explicit decision journal, completed trades, and forecast scoring.
 
     The callback receives only the packet as of that completed bar. No orders.
     """
     config = config or ReplayConfig()
     config.validate()
+    if config.max_reflection_calls and reflect is None:
+        raise ValueError("Reflection budget requires a callback")
     data = prepare_candles(candles)
     if config.start_index + config.bars > len(data):
         raise ValueError("Replay range outside research candles")
@@ -350,6 +378,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
     trades, journal, forecasts, equity = [], [], [], []
     recent = deque(maxlen=6)
     calls = 0
+    reflection_attempts = 0
     decision_gate = {"flat_scheduled": 0, "context_not_ready": 0,
                      "ready_by_regime": {}, "ready_by_phase": {}, "budget_skipped_bars": 0}
     stopped = False
@@ -360,7 +389,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
         return float(row[f"{when}_{'bid' if side == 1 else 'ask'}"]) - side * slip
 
     def close_trade(i, fill, reason):
-        nonlocal pos, cash
+        nonlocal pos, cash, reflection_attempts
         pnl = (fill - pos["entry_price"]) * pos["side"] * config.units
         cash += pnl
         trade = {**pos, "exit_index": i, "exit_bar": data.iloc[i]["timestamp"].isoformat(),
@@ -374,6 +403,43 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
         trades.append(trade)
         journal.append({"bar": trade["exit_bar"], "event": "exit", "reason": reason, "pnl_yen": pnl})
         pos = None
+        if not config.max_reflection_calls:
+            return
+        if reflection_attempts >= config.max_reflection_calls:
+            trade["self_review_status"] = "budget_exhausted"
+            return
+        # Conservatively make the lesson available at the exit candle's close.
+        # Only completed observations before its open and the actual fill are
+        # supplied, even for a close-based exit. Never use later candle prices.
+        cutoff = data.iloc[i]["timestamp"]
+        available = (cutoff + STEP).isoformat()
+        resolved = [f for f in forecasts if f["status"] == "scored"
+                    and pd.Timestamp(f["known_at"]) <= cutoff]
+        evidence = {
+            "known_at": available, "prior_observation_cutoff": cutoff.isoformat(),
+            "trade": deepcopy(trade),
+            "resolved_forecasts": deepcopy(resolved[-8:]),
+            "risk_limits": {"units": config.units, "slippage_pips": config.slippage_pips,
+                            "max_risk_pips": config.max_risk_pips},
+            "evidence_warning": "Actual simulated exit fill is known; no exit-bar OHLC or later price path. Forecasts may overlap. Lessons are unverified hypotheses."
+        }
+        reflection_attempts += 1
+        trade["self_review_evidence"] = deepcopy(evidence)
+        stage = "model_request"
+        try:
+            raw = reflect(deepcopy(evidence))
+            stage = "validation"
+            review = validate_self_review(raw)
+        except Exception as exc:
+            trade["self_review_status"] = "error"
+            journal.append({"event": "self_review_error", "known_at": available,
+                            "entry_index": trade["entry_index"], "exit_index": i,
+                            "stage": stage, "error_type": type(exc).__name__})
+            return
+        trade["self_review_status"] = "completed"
+        trade["self_review"] = {"known_at": available, "status": "unverified_hypothesis", **review}
+        journal.append({"event": "self_review", "entry_index": trade["entry_index"],
+                        "exit_index": i, **trade["self_review"]})
 
     for i in range(config.start_index, end + 1):
         last = i
@@ -404,7 +470,9 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
                         pos = {"side": side, "entry_index": i, "entry_bar": bar,
                                "entry_price": entry, "initial_stop": stop, "stop": stop,
                                "original_decision": pending, "entry_context": pending["observed_context"],
-                               "reviews": [], "best_close_pips": 0.0, "worst_close_pips": 0.0}
+                               "reviews": [], "best_close_pips": 0.0, "worst_close_pips": 0.0,
+                               "pre_entry_decisions": deepcopy([d for d in recent if d["origin_index"] < pending["origin_index"]]),
+                               "stop_history": [{"effective_at": bar, "stop": stop, "source": "initial"}]}
                         journal.append({"bar": bar, "event": "entry", "side": side, "entry_price": entry, "stop": stop})
                     else:
                         journal.append({"bar": bar, "event": "entry_rejected", "reason": "risk_budget_or_spread"})
@@ -416,6 +484,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
                 previous_close = float(data.iloc[i-1]["close_bid" if side == 1 else "close_ask"])
                 if side*(candidate-pos["stop"]) > 0 and side*(previous_close-candidate) > 0:
                     pos["stop"] = candidate
+                    pos["stop_history"].append({"effective_at": bar, "stop": candidate, "source": "model_tightening"})
             pending = None
 
         if pos:
@@ -508,7 +577,14 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
                   "current_mid": float(row["close_mid"]), "spread_pips": float((row["close_ask"]-row["close_bid"])/PIP),
                   "recent_bars": recent_bars, "position": position, "recent_thoughts": list(recent),
                   "market_experience": experience.retrieve(current),
-                  "related_closed_trades": [{k:v for k,v in t.items() if k!="reviews"} for t in related_trades],
+                  "related_closed_trades": [{k:v for k,v in t.items()
+                                              if k not in ("reviews", "pre_entry_decisions", "self_review_evidence")}
+                                             for t in related_trades],
+                  "recent_self_reviews": [{"entry_index": t["entry_index"], "exit_index": t["exit_index"],
+                                           "entry_context": t["entry_context"], "pnl_yen": t["pnl_yen"],
+                                           **t["self_review"]}
+                                          for t in [t for t in trades if "self_review" in t
+                                                    and pd.Timestamp(t["self_review"]["known_at"]) <= pd.Timestamp(known_at)][-3:]],
                   "resolved_forecasts": similar_forecasts, "cash_yen": cash, "equity_yen": mark,
                   "risk_limits": {"max_risk_pips": config.max_risk_pips, "minimum_risk_pips": max(1.0,config.slippage_pips+0.1),
                                   "max_spread_pips": config.max_spread_pips, "slippage_pips": config.slippage_pips,
@@ -578,6 +654,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None):
     return {"policy": POLICY, "config": asdict(config), "calls": calls, "stopped": stopped,
             "processed_through_bar": data.iloc[last]["timestamp"].isoformat(),
             "decision_gate": decision_gate,
+            "reflection_calls": reflection_attempts,
+            "completed_self_reviews": sum("self_review" in t for t in trades),
             "metrics": {"trades": len(trades), "pnl_yen": cash-config.initial_cash, "max_close_drawdown_yen": drawdown,
                         "scored_forecasts": len(scored), "mean_brier": float(np.mean([f["brier"] for f in scored])) if scored else None,
                         "mean_absolute_error_pips": float(np.mean([f["absolute_error_pips"] for f in scored])) if scored else None},

@@ -225,3 +225,63 @@ def test_missing_context_still_skips_and_reports(monkeypatch):
     assert result["decision_gate"]["flat_scheduled"] == 3
     assert result["decision_gate"]["context_not_ready"] == 3
     assert result["decision_gate"]["ready_by_phase"] == {}
+
+
+def test_self_review_causal_and_retrieved_after_exit():
+    from fxai.research.trader_replay import REFLECTION_FIELDS
+    packets, evidence = [], []
+    def decide(p):
+        packets.append(p)
+        raw = smoke_decision(p)
+        raw["action"] = "EXIT" if p["position"] else ("BUY" if len(packets) == 1 else "WAIT")
+        return raw
+    def reflect(p):
+        evidence.append(p)
+        return {k: "provisional test lesson" for k in REFLECTION_FIELDS}
+    cfg = ReplayConfig(start_index=550,bars=17,max_calls=8,max_reflection_calls=1)
+    result = replay(candles(), decide, cfg, reflect=reflect)
+    assert len(result["trades"]) == 1
+    assert result["reflection_calls"] == result["completed_self_reviews"] == 1
+    assert len(evidence) == 1
+    trade = result["trades"][0]
+    assert trade["exit_reason"] == "review_exit"
+    assert evidence[0]["trade"]["exit_index"] == trade["exit_index"]
+    assert evidence[0]["trade"]["exit_price"] == trade["exit_price"]
+    assert evidence[0]["trade"]["stop_history"][0]["source"] == "initial"
+    assert all(pd.Timestamp(f["known_at"]) <= pd.Timestamp(evidence[0]["prior_observation_cutoff"])
+               for f in evidence[0]["resolved_forecasts"])
+    assert not packets[0]["recent_self_reviews"]
+    assert any(p["recent_self_reviews"] for p in packets)
+    for p in packets:
+        assert all(pd.Timestamp(r["known_at"]) <= pd.Timestamp(p["known_at"]) for r in p["recent_self_reviews"])
+    assert trade["self_review"]["status"] == "unverified_hypothesis"
+    assert any(e["event"] == "self_review" for e in result["journal"])
+
+
+def test_self_review_error_does_not_change_execution_and_budget_is_bounded():
+    def decide(p):
+        raw = smoke_decision(p)
+        raw["action"] = "EXIT" if p["position"] else "BUY"
+        return raw
+    def reflect(p):
+        raise RuntimeError("DO_NOT_LOG")
+    cfg = ReplayConfig(start_index=550,bars=25,max_calls=10,max_reflection_calls=1)
+    result = replay(candles(), decide, cfg, reflect=reflect)
+    baseline = replay(candles(), decide, ReplayConfig(start_index=550,bars=25,max_calls=10))
+    assert result["metrics"] == baseline["metrics"]
+    assert len(result["trades"]) >= 2
+    assert result["reflection_calls"] == 1 and result["completed_self_reviews"] == 0
+    assert result["trades"][0]["self_review_status"] == "error"
+    assert result["trades"][1]["self_review_status"] == "budget_exhausted"
+    assert "DO_NOT_LOG" not in str(result)
+    assert not result["stopped"]
+
+
+def test_self_review_schema_requires_all_fields():
+    from fxai.research.trader_replay import REFLECTION_FIELDS, validate_self_review
+    raw = {k: "test" for k in REFLECTION_FIELDS}
+    raw["untrusted"] = "ignored"
+    assert set(validate_self_review(raw)) == set(REFLECTION_FIELDS)
+    del raw["lesson"]
+    with pytest.raises(ValueError):
+        validate_self_review(raw)

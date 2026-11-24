@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd
 from fxai.research.llm import LLMConfig, generate_json_with_usage
 from fxai.research.partitions import load_partition_manifest, file_sha256
-from fxai.research.trader_replay import ReplayConfig, SYSTEM_PROMPT, replay, smoke_decision
+from fxai.research.trader_replay import ReplayConfig, SYSTEM_PROMPT, REFLECTION_PROMPT, replay, smoke_decision
 
 
 def main():
@@ -22,6 +22,8 @@ def main():
     p.add_argument("--start-index", type=int, default=2000)
     p.add_argument("--bars", type=int, default=48)
     p.add_argument("--max-api-calls", type=int, default=12)
+    p.add_argument("--max-reflection-calls", type=int, default=0,
+                   help="Separate paid post-trade review call budget; 0 disables reviews.")
     p.add_argument("--forecast-horizon", type=int, choices=(4, 8, 16), default=None,
                    help="Fix forecast horizon in M15 bars for comparable experiments.")
     p.add_argument("--reasoning-effort", choices=("low", "medium", "high"),
@@ -34,14 +36,17 @@ def main():
         p.error("Require 1..100 calls and 1..2000 bars per run")
     if a.max_completion_tokens is not None and not 1 <= a.max_completion_tokens <= 32768:
         p.error("Require 1..32768 completion tokens")
-    if not a.use_llm and (a.reasoning_effort is not None or a.max_completion_tokens is not None):
+    if not 0 <= a.max_reflection_calls <= 20:
+        p.error("Require 0..20 reflection calls")
+    if not a.use_llm and (a.reasoning_effort is not None or a.max_completion_tokens is not None or a.max_reflection_calls):
         p.error("Model request settings require --use-llm")
     paths = load_partition_manifest(a.split_manifest)
     source = paths["research_candles"]
     config = ReplayConfig(start_index=a.start_index, bars=a.bars, max_calls=a.max_api_calls,
-                          forecast_horizon=a.forecast_horizon)
+                          forecast_horizon=a.forecast_horizon, max_reflection_calls=a.max_reflection_calls)
     usage = []
     model_settings = None
+    reflect = None
     if a.use_llm:
         llm = replace(LLMConfig.from_env(), reasoning_effort=a.reasoning_effort,
                       max_completion_tokens=a.max_completion_tokens)
@@ -52,12 +57,19 @@ def main():
         print(f"Requested model: {llm.model}; fixed horizon: {a.forecast_horizon}; reasoning: {a.reasoning_effort}", flush=True)
         def decide(packet):
             result = generate_json_with_usage(SYSTEM_PROMPT, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
-            usage.append({"model": result.model, "usage": result.usage})
-            print(f"Decision {len(usage)}/{a.max_api_calls} at {packet['known_at']}: {result.payload.get('action')}", flush=True)
+            usage.append({"purpose": "decision", "model": result.model, "usage": result.usage})
+            count = sum(u["purpose"] == "decision" for u in usage)
+            print(f"Decision {count}/{a.max_api_calls} at {packet['known_at']}: {result.payload.get('action')}", flush=True)
             return result.payload
+        if a.max_reflection_calls:
+            def reflect(packet):
+                print(f"Post-trade review at {packet['known_at']}", flush=True)
+                result = generate_json_with_usage(REFLECTION_PROMPT, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
+                usage.append({"purpose": "reflection", "model": result.model, "usage": result.usage})
+                return result.payload
     else:
         decide = smoke_decision
-    result = replay(pd.read_parquet(source), decide, config)
+    result = replay(pd.read_parquet(source), decide, config, reflect=reflect)
     result.update(data_role="research", research_candles_sha256=file_sha256(source),
                   source=str(source), mode="llm" if a.use_llm else "smoke", llm_usage=usage,
                   model_settings=model_settings)
@@ -68,8 +80,8 @@ def main():
     temp.write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     temp.replace(dest)
     for event in result["journal"]:
-        if event["event"] == "decision_error":
-            print("Decision rejected: " + json.dumps(event, ensure_ascii=True), flush=True)
+        if event["event"] in ("decision_error", "self_review_error"):
+            print("Event rejected: " + json.dumps(event, ensure_ascii=True), flush=True)
     print(json.dumps(result["metrics"], indent=2))
     print("Forecast comparison (same scored observations):")
     print(json.dumps(result["forecast_comparison"]["overall"], indent=2))
@@ -78,6 +90,7 @@ def main():
     if result["calls"] == 0:
         print("No decision attempted; inspect scheduled bars and context readiness. This is not a model WAIT.")
     print(f"Decisions attempted: {result['calls']}; stopped: {result['stopped']}; mode: {result['mode']}")
+    print(f"Reflection attempts: {result['reflection_calls']}; completed: {result['completed_self_reviews']}")
     print(f"Saved: {dest}")
     return 1 if any(e["event"]=="decision_error" for e in result["journal"]) else 0
 

@@ -1,4 +1,4 @@
-# Stateful trader brain — research replay v5
+# Stateful trader brain — research replay v6
 
 This is a separate research-only path alongside autonomous strategy generation. It is NOT live trading or a validated profitable system.
 
@@ -53,3 +53,8 @@ This compares the same research window and forecast horizon, but model-specific 
 ## Decision coverage v5
 
 A ready mixed regime / uncertain phase is a valid observation, not missing data. The previous flat-position gate skipped it entirely, which could produce zero calls for a full window. V5 removes only the phase exclusion; missing/unready context still skips scheduled flat decisions. The model may abstain or propose a trade under the existing independent execution and risk limits. No classifier thresholds were changed. The result and CLI report scheduled flat decision slots, unready slots, ready regime/phase counts, and bars skipped after the call budget. These counts exclude the terminal bar and are not trade counts. A zero-call run is not a WAIT decision. The old and new policies may observe different timestamps, so compare models on the same policy and matched observations. This is research-only.
+
+
+## Post-trade self-review v6
+
+Opt in with --max-reflection-calls 2 alongside --use-llm. This is a separate attempted-call budget, in addition to the decision budget; no monetary cap. A completed trade can trigger a second model request that reviews entry, management, exit, forecast errors, a conditional lesson, applicability, uncertainty and a falsifiable hypothesis. The review sees the actual simulated fill, original plan, preceding decisions, reviews, actually applied stop history and up to eight forecasts resolved by the exit candle's open. No exit-bar OHLC or post-exit prices are provided. Its conservative availability timestamp is the exit candle's close. The journal stores the evidence and validated review; subsequent decisions see up to three recent reviews and related trades. Reviews are explicitly unverified hypotheses, not automatic rules. Failure is logged without raw exceptions and does not undo a fill or alter the execution safety rules. The model request settings are shared with decisions; usage entries distinguish purposes. Existing replay records are not automatically loaded, and there is no cross-run memory promotion or model weight training. A separate chronological knowledge validation and persistence stage is still needed. This is not evidence of profit or learning effectiveness.

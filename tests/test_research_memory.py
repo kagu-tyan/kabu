@@ -1,7 +1,7 @@
 import pandas as pd
 import numpy as np
 import pytest
-from fxai.research.research_memory import POLICY,recall,landmark_state,hit
+from fxai.research.frozen_research_memory import POLICY,recall,landmark_state,hit
 from fxai.research.trader_replay import STEP
 
 

@@ -382,7 +382,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         from fxai.research.market_study import build_memory, recall_memory
         study_snapshot = build_memory(data, config.start_index)
     if research_snapshot is not None:
-        from fxai.research.research_memory import POLICY as MEMORY_POLICY, recall as recall_research
+        from fxai.research.frozen_research_memory import POLICY as MEMORY_POLICY, recall as recall_research
         if research_snapshot.get("policy") != MEMORY_POLICY or pd.Timestamp(research_snapshot["known_at"]) > data.iloc[config.start_index]["timestamp"]:
             raise ValueError("Research snapshot must predate replay start")
     experience = Experience(data, context)

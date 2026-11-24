@@ -65,7 +65,7 @@ def main():
         offset = len(training)
         data = pd.concat([training,chosen],ignore_index=True)
         if a.research_memory:
-            from fxai.research.research_memory import build_snapshot
+            from fxai.research.frozen_research_memory import build_snapshot
             reports = list((ROOT/"research"/"autonomous_market_studies").glob("*.json"))+list((ROOT/"research"/"landmark_studies").glob("*.json"))
             print("Recomputing frozen research evidence from research partition only (no API calls)...",flush=True)
             snapshot = build_snapshot(training,research_digest,reports)

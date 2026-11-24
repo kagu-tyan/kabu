@@ -218,9 +218,22 @@ def save_autonomous_research_record(record: dict[str, Any], output_dir: Path) ->
     output_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     strategy_id = record.get("strategy", {}).get("strategy_id", record.get("data_role", "unknown"))
-    path = output_dir / f"{timestamp}_{strategy_id}.json"
-    path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-    return path
+    # Windows can return the same wall-clock timestamp for consecutive saves.
+    # Exclusive creation prevents silent overwrites even with concurrent writers.
+    payload = json.dumps(record, ensure_ascii=False, indent=2)
+    stem = f"{timestamp}_{strategy_id}"
+    sequence = 0
+    while True:
+        suffix = f"_{sequence:04d}" if sequence else ""
+        path = output_dir / f"{stem}{suffix}.json"
+        try:
+            handle = path.open("x", encoding="utf-8")
+        except FileExistsError:
+            sequence += 1
+            continue
+        with handle:
+            handle.write(payload)
+        return path
 
 
 def _history_summary(summary_path: Path, detail_path: Path, research_candles_paths: list[Path]) -> str:

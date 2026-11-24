@@ -61,3 +61,17 @@ def test_rejected_proposal_retries_within_budget(monkeypatch, tmp_path):
     records = list((tmp_path/"research"/"autonomous_runs").glob("*.json"))
     assert len(records) == 2
     assert all(json.loads(p.read_text(encoding="utf-8"))["iteration"] == 1 for p in records)
+
+
+def test_record_saves_do_not_overwrite_at_identical_timestamp(monkeypatch, tmp_path):
+    from datetime import datetime, timezone
+    from fxai.research import autonomous
+
+    fixed = datetime(2026, 11, 24, 12, 4, 16, 727947, tzinfo=timezone.utc)
+    monkeypatch.setattr(autonomous, "datetime", SimpleNamespace(now=lambda tz: fixed))
+    paths = [autonomous.save_autonomous_research_record(
+        {"data_role": "research_error", "attempt": attempt}, tmp_path
+    ) for attempt in (1, 2, 3)]
+    assert len(set(paths)) == 3
+    assert len(list(tmp_path.glob("*.json"))) == 3
+    assert [json.loads(p.read_text(encoding="utf-8"))["attempt"] for p in paths] == [1, 2, 3]

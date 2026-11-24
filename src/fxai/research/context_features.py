@@ -79,6 +79,6 @@ def training_context_evidence(paths: list[Path]) -> str:
     return json.dumps({
         "definition": "8 contiguous M15 bars ahead, midpoint move >=5 pips up or down. Overlapping labels are dependent; this is not PnL.",
         "total_observations": int(grouped["observations"].sum()),
-        "groups": eligible.head(16).round(4).to_dict(orient="records"),
+        "groups": eligible.round(4).to_dict(orient="records"),
         "note": "Groups selected by support, not return; small groups omitted. Compare out of sample before use.",
     }, ensure_ascii=False, allow_nan=False)

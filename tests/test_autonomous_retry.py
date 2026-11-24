@@ -44,7 +44,7 @@ def test_rejected_proposal_retries_within_budget(monkeypatch, tmp_path):
     split = SimpleNamespace(research=[pair], selection=pair, final_holdout=pair, to_dict=lambda: {})
     monkeypatch.setattr(loop, "_data_split", lambda args: split)
     monkeypatch.setattr(loop, "file_sha256", lambda path: "test")
-    monkeypatch.setattr(loop, "training_context_evidence", lambda paths: "")
+    monkeypatch.setattr(loop, "training_context_evidence", lambda paths: json.dumps({"groups": [{"market_regime": "up", "market_phase": "weakening", "observations": 200}]}))
     monkeypatch.setattr(loop, "feature_columns_from_dataset", lambda *args, **kwargs: [])
     monkeypatch.setattr(loop, "build_research_prompt", lambda **kwargs: "prompt")
     prompts = []

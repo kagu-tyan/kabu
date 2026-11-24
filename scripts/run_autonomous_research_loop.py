@@ -18,7 +18,8 @@ from fxai.research.autonomous import (
     save_autonomous_research_record,
     strategy_from_llm_json,
 )
-from fxai.research.context_features import training_context_evidence
+from fxai.research.context_features import PHASES, REGIMES, training_context_evidence
+from fxai.research.research_memory import build_memory_packet, validate_focus
 from fxai.research.data_split import build_manual_research_data_split, build_research_data_split
 from fxai.research.llm import LLMConfig, generate_json_with_usage
 from fxai.research.runner import ResearchRunConfig, run_research_strategy
@@ -42,6 +43,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-drawdown-yen", type=float, default=10_000.0)
     parser.add_argument("--min-dataset-rows", type=int, default=80)
     parser.add_argument("--iterations", type=int, default=1, help="Target number of completed research evaluations; invalid proposals do not count.")
+    parser.add_argument("--research-regime", choices=[r for r in REGIMES if r != "mixed"], help="Optional research direction override; not live market state.")
+    parser.add_argument("--research-phase", choices=[p for p in PHASES if p != "uncertain"], help="Optional research phase override.")
     parser.add_argument("--max-api-calls", type=int, default=5)
     parser.add_argument("--max-runtime-seconds", type=int, default=900)
     parser.add_argument("--max-errors", type=int, default=5)
@@ -69,6 +72,10 @@ def main() -> int:
     context_evidence = training_context_evidence([pair.candles for pair in research_pairs])
     final_identity = {"candles_sha256": file_sha256(data_split.final_holdout.candles),
                       "dataset_sha256": file_sha256(data_split.final_holdout.dataset)}
+    research_identity = [{"candles_sha256": file_sha256(pair.candles),
+                          "dataset_sha256": file_sha256(pair.dataset)} for pair in research_pairs]
+    run_config = {"units": args.units, "monthly_target_yen": args.monthly_target_yen,
+                  "max_drawdown_yen": args.max_drawdown_yen, "slippage_pips": args.slippage_pips}
     feature_columns = feature_columns_from_dataset(research_pair.dataset, include_context=True)
     summary_path = PROCESSED_DIR / AUDJPY.symbol / "reports" / f"{AUDJPY.symbol}_research_strategy_comparison_summary.csv"
     detail_path = PROCESSED_DIR / AUDJPY.symbol / "reports" / f"{AUDJPY.symbol}_research_strategy_comparison_detail.csv"
@@ -81,6 +88,7 @@ def main() -> int:
     completed = 0
     attempts = 0
     feedback = ""
+    memory_packet = None
 
     print("Data split:")
     print(json.dumps(data_split.to_dict(), ensure_ascii=False, indent=2))
@@ -100,6 +108,21 @@ def main() -> int:
         model = "unknown"
         actual_cost = 0.0
         estimated_cost = 0.0
+        if memory_packet is None:
+            memory_packet = build_memory_packet(
+                autonomous_dir, [pair.candles for pair in research_pairs], context_evidence,
+                research_identity=research_identity, run_config=run_config,
+                regime=getattr(args, "research_regime", None), phase=getattr(args, "research_phase", None),
+            )
+        focus = memory_packet["focus"]
+        if not args.use_template_proposal:
+            if focus is None:
+                print("Stopping: no supported research context for the requested focus.")
+                break
+            print(f"Research focus: {focus['regime']} / {focus['phase']} (observations={focus['observations']}, prior exact tests={focus['prior_exact_tests']})")
+            print(f"Research memories: {len(memory_packet['memories'])}/{memory_packet['memory_pool_size']} selected")
+            for memory in memory_packet["memories"]:
+                print(f"  {memory['memory_id']} [{memory['retrieval_relation']}, trades={memory['trade_support']}]")
         prompt = build_research_prompt(
             summary_path=summary_path,
             detail_path=detail_path,
@@ -107,6 +130,7 @@ def main() -> int:
             research_candles_paths=[pair.candles for pair in data_split.research],
             feature_columns=feature_columns,
             context_evidence=context_evidence,
+            memory_packet=memory_packet,
         )
         if feedback:
             prompt += "\n\nPrevious proposal rejected by the validator (not a market result):\n" + feedback
@@ -134,6 +158,8 @@ def main() -> int:
                 cumulative_cost_usd += actual_cost - estimated_cost
             stage = "validation"
             strategy = strategy_from_llm_json(proposal, feature_columns)
+            if not args.use_template_proposal:
+                validate_focus(strategy.to_dict(), focus)
             fingerprint = _strategy_fingerprint(strategy.to_dict())
             if not args.use_template_proposal and fingerprint in seen_fingerprints:
                 raise ValueError("Duplicate executable strategy detected. Change the market hypothesis or entry conditions, not just its name.")
@@ -154,6 +180,8 @@ def main() -> int:
                     "iteration": iteration,
                     "attempt": attempts,
                     "stage": stage,
+                    "research_focus": focus,
+                    "retrieved_memory_ids": [m["memory_id"] for m in memory_packet["memories"]],
                     "note": "Autonomous iteration failed before a complete research/selection evaluation.",
                 },
                 autonomous_dir,
@@ -181,8 +209,12 @@ def main() -> int:
             "selection_candles": str(selection_pair.candles),
             "slippage_pips": args.slippage_pips,
             "final_identity": final_identity,
-            "run_config": {"units": args.units, "monthly_target_yen": args.monthly_target_yen,
-                           "max_drawdown_yen": args.max_drawdown_yen, "slippage_pips": args.slippage_pips},
+            "run_config": run_config,
+            "research_identity": research_identity,
+            "research_focus": focus if not args.use_template_proposal else None,
+            "memory_retrieval": {"policy": memory_packet["policy"], "pool_size": memory_packet["memory_pool_size"],
+                                 "selected": [{k: m[k] for k in ("memory_id", "retrieval_relation", "relevance", "trade_support", "identity_status")}
+                                              for m in memory_packet["memories"]]},
             "evaluation": research_record["evaluation"],
             "selection_evaluation": selection_record["evaluation"],
             "backtest_metrics": research_record["backtest_metrics"],
@@ -205,6 +237,7 @@ def main() -> int:
         seen_fingerprints.add(fingerprint)
         completed += 1
         feedback = ""
+        memory_packet = None
 
         print(f"Generated strategy: {strategy.strategy_id} - {strategy.name}")
         print(f"Hypothesis: {strategy.hypothesis}")

@@ -35,9 +35,22 @@ def build_research_prompt(
     research_candles_paths: list[Path],
     feature_columns: list[str],
     context_evidence: str = "Not computed.",
+    memory_packet: dict | None = None,
 ) -> str:
     history = _history_summary(summary_path, detail_path, research_candles_paths)
-    autonomous_history = _autonomous_history(autonomous_dir, research_candles_paths)
+    if memory_packet is None:
+        from fxai.research.research_memory import build_memory_packet
+        memory_packet = build_memory_packet(autonomous_dir, research_candles_paths, context_evidence)
+    autonomous_history = json.dumps(memory_packet, ensure_ascii=False, indent=2)
+    focus = memory_packet.get("focus")
+    focus_instruction = (
+        f"Research the fixed context: regime={focus['regime']}, phase={focus['phase']}. "
+        f"Each rule MUST assert ctx_regime_{focus['regime']} == 1 and ctx_phase_{focus['phase']} == 1. "
+        "Use volatility evidence as a descriptor, not a mandatory filter. "
+        "The selected memories are whole-strategy evidence, not proof of market laws. "
+        "Compare relevant failures and low trade support. Explain which memory IDs inform the new hypothesis, if any."
+        if focus else "No supported focus is available; do not invent relevant prior evidence."
+    )
     context_instruction = (
         'Each rule must include an affirmative context category condition (ctx_regime_* or ctx_phase_*, comparator ==, value 1). '
         'These categories are one-hot numeric flags. ctx_ready is enforced separately. '
@@ -45,6 +58,8 @@ def build_research_prompt(
         'Momentum is ATR-normalized price movement; body balance is a price-action proxy, not actual order flow.'
         if "ctx_ready" in feature_columns else "Use the available legacy regime features."
     )
+    sample_regime = focus["regime"] if focus else "up"
+    sample_phase = focus["phase"] if focus else "continuation"
     return f"""
 Goal:
 - Start with a causal market-context hypothesis: broad direction, local phase, momentum change and uncertainty.
@@ -59,7 +74,7 @@ Goal:
 Current research history, excluding the validation candle file:
 {history}
 
-Previous autonomous LLM attempts:
+Context-selected research memories (up to eight, not simply newest):
 {autonomous_history}
 
 Training-only descriptive market-context evidence (not trading returns or calibrated probabilities):
@@ -92,7 +107,8 @@ Output exactly one JSON object with this shape:
     {{
       "side": "BUY",
       "conditions": [
-        {{"feature": "ctx_regime_up", "comparator": "==", "value": 1}},
+        {{"feature": "ctx_regime_{sample_regime}", "comparator": "==", "value": 1}},
+        {{"feature": "ctx_phase_{sample_phase}", "comparator": "==", "value": 1}},
         {{"feature": "return_4", "comparator": ">", "value": 0.0001}},
         {{"feature": "spread_pips", "comparator": "<=", "value": 1.0}}
       ]
@@ -100,7 +116,8 @@ Output exactly one JSON object with this shape:
     {{
       "side": "SELL",
       "conditions": [
-        {{"feature": "ctx_regime_down", "comparator": "==", "value": 1}},
+        {{"feature": "ctx_regime_{sample_regime}", "comparator": "==", "value": 1}},
+        {{"feature": "ctx_phase_{sample_phase}", "comparator": "==", "value": 1}},
         {{"feature": "return_4", "comparator": "<", "value": -0.0001}},
         {{"feature": "spread_pips", "comparator": "<=", "value": 1.0}}
       ]
@@ -114,7 +131,8 @@ Output exactly one JSON object with this shape:
 
 Hard constraints:
 - {context_instruction}
-- Treat repeated failure themes as evidence. If recent attempts failed with mean-reversion plus narrow-spread filters, move to a materially different market hypothesis unless you can explain a genuinely new mechanism.
+- {focus_instruction}
+- Treat related strategy failures as evidence about those tested conditions only. Do not infer an entire regime is unprofitable from a failed strategy.
 - Reuse a meaningful generated feature when testing a different market hypothesis. Do not repeat an identical executable strategy or rename a feature to claim novelty. Prefer generated_features: [] when existing context features suffice.
 - Avoid pure threshold tweaking. The new proposal should change at least one of: market regime concept, generated feature mechanism, entry logic, or risk filter logic.
 - Use actual recorded failures below rather than assuming a particular indicator or family has failed. Distinguish insufficient trade support from evidence against a hypothesis.
@@ -237,59 +255,6 @@ def _history_summary(summary_path: Path, detail_path: Path, research_candles_pat
         )
     ranked = sorted(grouped, key=lambda item: (item["positive_rate"], item["min_total_pnl"]), reverse=True)
     return json.dumps({"top": ranked[:4], "bottom": ranked[-4:]}, ensure_ascii=False, indent=2)
-
-
-def _autonomous_history(autonomous_dir: Path, research_candles_paths: list[Path]) -> str:
-    if not autonomous_dir.exists():
-        return "No previous autonomous attempts found."
-    rows = []
-    family_stats: dict[str, dict] = {}
-    expected = {str(p.resolve()) for p in research_candles_paths}
-    for path in sorted(autonomous_dir.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            continue
-        if record.get("data_role") != "research" or record.get("llm_model") == "template":
-            continue
-        recorded = {str(Path(p).resolve()) for p in record.get("research_candles", [])}
-        if recorded != expected:
-            continue
-        strategy = record.get("strategy", {})
-        metadata = strategy.get("metadata", {})
-        evaluation = record.get("evaluation", {})
-        family = str(metadata.get("family", "other"))[:80]
-        stats = family_stats.setdefault(family, {"attempts": 0, "positive_total": 0, "passed": 0})
-        stats["attempts"] += 1
-        pnl = evaluation.get("total_pnl")
-        stats["positive_total"] += int(isinstance(pnl, (int, float)) and pnl > 0)
-        stats["passed"] += int(evaluation.get("passed") is True)
-        if len(rows) >= 8:
-            continue
-        rows.append(
-            {
-                "strategy_id": strategy.get("strategy_id"),
-                "hypothesis": strategy.get("hypothesis"),
-                "generated_features": metadata.get("generated_features", []),
-                "rules": strategy.get("rules", []),
-                "total_pnl": evaluation.get("total_pnl"),
-                "monthly_pnl": evaluation.get("monthly_pnl"),
-                "positive_month_rate": evaluation.get("positive_month_rate"),
-                "worst_month_pnl": evaluation.get("worst_month_pnl"),
-                "monthly_pace": evaluation.get("monthly_pace"),
-                "max_drawdown": evaluation.get("max_drawdown"),
-                "trade_count": evaluation.get("trade_count"),
-                "win_rate": evaluation.get("win_rate"),
-                "verdict": evaluation.get("verdict"),
-                "prior_hypothesis_rationale": metadata.get("failure_analysis"),
-                "prior_proposed_research_direction": metadata.get("research_direction"),
-                "context_diagnostics": record.get("research_context_diagnostics"),
-            }
-        )
-    if not rows:
-        return "No previous autonomous research attempts found."
-    families = dict(sorted(family_stats.items(), key=lambda item: item[1]["attempts"], reverse=True)[:12])
-    return json.dumps({"all_matching_runs_by_family": families, "recent_runs": rows}, ensure_ascii=False, indent=2)
 
 
 def _condition_from_payload(payload: Any, allowed_features: set[str]) -> FeatureCondition:

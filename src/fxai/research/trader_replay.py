@@ -16,7 +16,7 @@ import pandas as pd
 
 from fxai.research.market_context import build_market_context
 
-POLICY = "trader_replay_v10"
+POLICY = "trader_replay_v11"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
@@ -47,8 +47,11 @@ class ReplayConfig:
     max_reflection_calls: int = 0
     study_memory: bool = False
     post_exit_learning: bool = False
+    wait_learning: bool = False
 
     def validate(self):
+        if type(self.wait_learning) is not bool:
+            raise ValueError("Invalid WAIT learning flag")
         if type(self.post_exit_learning) is not bool:
             raise ValueError("Invalid post-exit learning flag")
         if type(self.study_memory) is not bool:
@@ -390,6 +393,9 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         if research_snapshot.get("policy") != MEMORY_POLICY or pd.Timestamp(research_snapshot["known_at"]) > data.iloc[config.start_index]["timestamp"]:
             raise ValueError("Research snapshot must predate replay start")
     from fxai.research.post_exit_review import review_trade, summarize as summarize_post_exit
+    from fxai.research.wait_review import review_wait, summarize as summarize_wait, learning_packet
+    waits, wait_reviews = [], []
+    reviewed_waits = set()
     post_exit_reviews = []
     reviewed_entries = set()
     experience = Experience(data, context)
@@ -556,6 +562,15 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                     post_exit_reviews.append(review)
                     reviewed_entries.add(trade["entry_index"])
                     journal.append({"event": "post_exit_review", **review})
+        if config.wait_learning:
+            for d in waits:
+                if d["origin_index"] in reviewed_waits:
+                    continue
+                review = review_wait(data, d, config, i)
+                if review is not None:
+                    wait_reviews.append(review)
+                    reviewed_waits.add(d["origin_index"])
+                    journal.append({"event": "wait_review", **review})
         if stopped or i == end:
             break
         if calls >= config.max_calls:
@@ -625,6 +640,9 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             new = [r for r in available if previous is None or
                    pd.Timestamp(r["known_at"]) > pd.Timestamp(previous["known_at"])]
             packet["post_exit_learning"] = {"newly_available": new[-3:], "related": related}
+        if config.wait_learning:
+            packet["wait_learning"] = learning_packet(wait_reviews, current, known_at,
+                                                      previous["known_at"] if previous else None)
         if study_snapshot is not None:
             continuous = i >= 95 and data["timestamp"].iloc[i-95:i+1].diff().iloc[1:].eq(STEP).all()
             # Match using original unrounded features, not rounded packet values.
@@ -671,9 +689,12 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                         **({"market_study_memory": packet["market_study_memory"]} if study_snapshot is not None else {}),
                         **({"autonomous_research_memory": packet["autonomous_research_memory"]} if research_snapshot is not None else {}),
                         **({"post_exit_learning": packet["post_exit_learning"]} if config.post_exit_learning else {}),
+                        **({"wait_learning": packet["wait_learning"]} if config.wait_learning else {}),
                         "market_experience_summary": [
                             {k: v for k, v in p.items() if k != "similar_cases"}
                             for p in packet["market_experience"]]})
+        if config.wait_learning and decision["action"] == "WAIT":
+            waits.append(decision)
         recent.append(decision)
         forecasts.append({"index": i, "known_at_origin": known_at, "context": current,
                           "origin_mid": float(row["close_mid"]), "forecast": decision["forecast"],
@@ -707,6 +728,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             "autonomous_research_snapshot": research_snapshot,
             "post_exit_reviews": post_exit_reviews,
             "post_exit_summary": summarize_post_exit(trades, post_exit_reviews) if config.post_exit_learning else None,
+            "wait_reviews": wait_reviews,
+            "wait_summary": summarize_wait(waits, wait_reviews) if config.wait_learning else None,
             "reflection_calls": reflection_attempts,
             "completed_self_reviews": sum("self_review" in t for t in trades),
             "metrics": {"trades": len(trades), "pnl_yen": cash-config.initial_cash, "max_close_drawdown_yen": drawdown,

@@ -22,6 +22,7 @@ def main():
     p.add_argument("--start-index", type=int, default=2000, help="Index relative to chosen partition.")
     p.add_argument("--data-role", choices=("research","selection"), default="research")
     p.add_argument("--research-memory", action="store_true", help="Freeze paid autonomous studies from research only; selection replay required.")
+    p.add_argument("--wait-learning", action="store_true", help="Recall matured WAIT shadows; no additional API calls.")
     p.add_argument("--post-exit-learning", action="store_true", help="Recall matured post-exit diagnostics; no additional API calls.")
     p.add_argument("--study-memory", action="store_true", help="Build frozen research memory from candles before the replay start.")
     p.add_argument("--bars", type=int, default=48)
@@ -73,7 +74,8 @@ def main():
             print(f"Frozen studies: {len(snapshot['records'])}; cutoff: {snapshot['known_at']}",flush=True)
     config = ReplayConfig(start_index=offset+a.start_index, bars=a.bars, max_calls=a.max_api_calls,
                           forecast_horizon=a.forecast_horizon, max_reflection_calls=a.max_reflection_calls,
-                          study_memory=a.study_memory, post_exit_learning=a.post_exit_learning)
+                          study_memory=a.study_memory, post_exit_learning=a.post_exit_learning,
+                          wait_learning=a.wait_learning)
     usage = []
     model_settings = None
     reflect = None
@@ -85,8 +87,12 @@ def main():
                           "temperature": 0.7 if llm.reasoning_effort is None else None,
                           "timeout_seconds": llm.timeout_seconds}
         print(f"Requested model: {llm.model}; fixed horizon: {a.forecast_horizon}; reasoning: {a.reasoning_effort}", flush=True)
+        prompt = SYSTEM_PROMPT
+        if a.wait_learning:
+            from fxai.research.wait_review import LEARNING_PROMPT
+            prompt += "\n" + LEARNING_PROMPT
         def decide(packet):
-            result = generate_json_with_usage(SYSTEM_PROMPT, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
+            result = generate_json_with_usage(prompt, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
             usage.append({"purpose": "decision", "model": result.model, "usage": result.usage})
             count = sum(u["purpose"] == "decision" for u in usage)
             print(f"Decision {count}/{a.max_api_calls} at {packet['known_at']}: {result.payload.get('action')}", flush=True)
@@ -135,6 +141,11 @@ def main():
             "observed_landmarks":sum(r["observed_landmark"] is not None for r in recalls)}))
     if result["post_exit_summary"] is not None:
         print("Post-exit learning:", json.dumps(result["post_exit_summary"]))
+    if result["wait_summary"] is not None:
+        recalls = [e["wait_learning"] for e in result["journal"] if e["event"] == "decision"]
+        print("WAIT learning:", json.dumps(result["wait_summary"]))
+        print("WAIT recall:", json.dumps({"new_decisions": sum(bool(r["newly_available"]) for r in recalls),
+                                         "related_decisions": sum(bool(r["related"]) for r in recalls)}))
     print(f"Saved: {dest}")
     return 1 if any(e["event"]=="decision_error" for e in result["journal"]) else 0
 

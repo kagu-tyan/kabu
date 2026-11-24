@@ -25,7 +25,7 @@ def main():
     for path in a.report:
         report = json.loads(path.read_text(encoding="utf-8"))
         role = report["data_role"]
-        if report["policy"] not in ("trader_replay_v9", "trader_replay_v10") or role not in ("research", "selection"):
+        if report["policy"] not in ("trader_replay_v9", "trader_replay_v10", "trader_replay_v11") or role not in ("research", "selection"):
             p.error("Unsupported replay policy or data role")
         if report["research_candles_sha256"] != training_hash or report["replay_candles_sha256"] != file_sha256(paths[role+"_candles"]):
             p.error("Report data hash mismatch")

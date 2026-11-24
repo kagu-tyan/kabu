@@ -1,7 +1,9 @@
 """Delayed, independent BUY/SELL shadows for a WAIT. Research only."""
 from __future__ import annotations
 
-from fxai.research.trader_replay import PIP, STEP, HORIZONS
+import pandas as pd
+
+from fxai.research.trader_replay import PIP, STEP, HORIZONS, KEYS
 
 POLICY = "wait_review_v1"
 WARNING = (
@@ -98,3 +100,42 @@ def summarize(waits, reviews):
                 "mean_pnl_pips": (round(sum(r[side]["pnl_pips"] for r in completed)/len(completed), 6)
                                   if completed else None)}
                 for side in ("buy", "sell")}}
+
+
+
+LEARNING_PROMPT = """When wait_learning is supplied, inspect matured WAIT reviews. A WAIT has actual PnL zero; BUY and SELL shadows are separate fixed-risk hypothetical trades, not actions you could choose after seeing the future. Distinguish forecast direction, executable shadow PnL, first stop and terminal outcome without a stop. A profitable shadow does not prove WAIT was wrong, and an unprofitable shadow does not prove WAIT was right in all similar markets. Assess the original reason, what changed, and whether comparable evidence exists now. Explain the relevance or limitation of new WAIT evidence in learning_update while still interpreting forecast_feedback.required_review. Do not force an entry, widen risk, reverse a prediction mechanically, or treat overlapping samples as independent. A gap or entry rejection has no shadow PnL. No pending outcome is available. Research and historical frequencies are not mandatory rules."""
+
+
+def learning_packet(reviews, current, known_at, previous_known_at=None):
+    """Bounded, chronological recall; never rank examples by their outcomes."""
+    now = pd.Timestamp(known_at)
+    previous = pd.Timestamp(previous_known_at) if previous_known_at is not None else None
+    available = sorted((r for r in reviews if pd.Timestamp(r["known_at"]) <= now),
+                       key=lambda r: (pd.Timestamp(r["known_at"]), r["origin_index"]))
+    new = [r for r in available if previous is None or pd.Timestamp(r["known_at"]) > previous]
+    shown = new[-3:]
+    shown_ids = {r["origin_index"] for r in shown}
+    def relation(r):
+        return sum(r["context"].get(k) == current.get(k) for k in KEYS
+                   if current.get(k) is not None)
+    related = sorted((r for r in available if r["status"] == "completed"
+                      and r["origin_index"] not in shown_ids and relation(r) >= 2),
+                     key=lambda r: (relation(r), pd.Timestamp(r["known_at"]), r["origin_index"]),
+                     reverse=True)[:3]
+
+    def compact(r):
+        result = {k: r[k] for k in ("origin_index", "decision_at", "known_at", "context",
+                                    "reason", "forecast", "fixed_risk_pips", "status")}
+        for k in ("entry_spread_pips", "entry_gap_pips", "actual_midpoint_pips",
+                  "classification", "rejection"):
+            if k in r:
+                result[k] = r[k]
+        for side in ("buy", "sell"):
+            if side in r:
+                result[side] = {k: r[side][k] for k in ("exit_reason", "pnl_pips",
+                                                       "terminal_without_stop_pips")}
+        return result
+
+    return {"warning": WARNING, "newly_available_count": len(new),
+            "newly_available": [compact(r) for r in shown],
+            "related": [compact(r) for r in related]}

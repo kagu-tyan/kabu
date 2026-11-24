@@ -81,8 +81,8 @@ def _rsi(close: pd.Series, window: int) -> pd.Series:
     diff = close.diff()
     gain = diff.clip(lower=0).rolling(window, min_periods=window).mean()
     loss = (-diff.clip(upper=0)).rolling(window, min_periods=window).mean()
-    rs = gain / loss.replace(0, np.nan)
-    return 100 - (100 / (1 + rs))
+    total = gain + loss
+    return (100 * gain / total.replace(0, np.nan)).mask(total.eq(0), 50.0)
 
 
 def _atr(high: pd.Series, low: pd.Series, close: pd.Series, window: int) -> pd.Series:

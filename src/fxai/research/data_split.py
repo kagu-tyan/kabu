@@ -86,6 +86,12 @@ def build_manual_research_data_split(
 
 
 def validate_non_overlapping_split(split: ResearchDataSplit) -> None:
+    ordered = sorted(split.research, key=lambda pair: pair.start)
+    if not ordered or any(pd.isna(pair.start) or pd.isna(pair.end) or pair.start > pair.end
+                          for pair in [*ordered, split.selection, split.final_holdout]):
+        raise ValueError("Invalid or empty research split")
+    if any(left.end >= right.start for left, right in zip(ordered, ordered[1:])):
+        raise ValueError("Research windows overlap; use explicit non-overlapping periods")
     latest_research_end = max(pair.end for pair in split.research)
     if latest_research_end >= split.selection.start:
         raise ValueError("Research data must end before selection data starts.")

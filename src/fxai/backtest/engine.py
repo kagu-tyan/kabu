@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
+import numpy as np
 import pandas as pd
 
 from fxai.config import Instrument
@@ -43,15 +44,28 @@ def run_backtest(
     config: BacktestConfig | None = None,
 ) -> BacktestResult:
     config = config or BacktestConfig()
-    data = candles.copy().sort_values("timestamp").reset_index(drop=True)
+    if config.initial_cash <= 0 or config.units <= 0 or config.slippage_pips < 0:
+        raise ValueError("Invalid backtest cash, units or slippage")
+    if len(signals) != len(candles):
+        raise ValueError("Signals must align positionally with candles")
+    data = candles.copy()
     data["timestamp"] = pd.to_datetime(data["timestamp"], utc=True)
-    data["signal"] = signals.reindex(data.index).fillna(0).astype(int).clip(-1, 1)
+    data["signal"] = signals.to_numpy()
+    if data["timestamp"].isna().any() or data["timestamp"].duplicated().any():
+        raise ValueError("Invalid or duplicate candle timestamps")
+    data = data.sort_values("timestamp").reset_index(drop=True)
+    data["signal"] = data["signal"].fillna(0).astype(int).clip(-1, 1)
 
     required_columns = {"open_bid", "open_ask", "close_bid", "close_ask"}
     missing = required_columns - set(data.columns)
     if missing:
         raise ValueError(f"Missing required candle columns: {sorted(missing)}")
 
+    prices = data[list(required_columns)].astype(float)
+    if not np.isfinite(prices).all().all() or (prices <= 0).any().any():
+        raise ValueError("Invalid executable prices")
+    if (prices["open_ask"] < prices["open_bid"]).any() or (prices["close_ask"] < prices["close_bid"]).any():
+        raise ValueError("Crossed executable prices")
     cash = config.initial_cash
     position = 0
     entry_price = 0.0
@@ -176,7 +190,7 @@ def _build_metrics(initial_cash: float, equity_curve: pd.DataFrame, trades: pd.D
     if equity_curve.empty:
         max_drawdown = 0.0
     else:
-        peak = equity_curve["equity"].cummax()
+        peak = equity_curve["equity"].cummax().clip(lower=initial_cash)
         max_drawdown = float((equity_curve["equity"] - peak).min())
 
     return {

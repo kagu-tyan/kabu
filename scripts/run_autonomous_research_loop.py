@@ -60,10 +60,10 @@ def main() -> int:
     research_pairs = data_split.research
     research_pair = research_pairs[-1]
     selection_pair = data_split.selection
-    feature_columns = feature_columns_from_dataset(research_pair.dataset)
+    feature_columns = feature_columns_from_dataset(research_pair.dataset, include_context=True)
     summary_path = PROCESSED_DIR / AUDJPY.symbol / "reports" / f"{AUDJPY.symbol}_research_strategy_comparison_summary.csv"
     detail_path = PROCESSED_DIR / AUDJPY.symbol / "reports" / f"{AUDJPY.symbol}_research_strategy_comparison_detail.csv"
-    autonomous_dir = PROJECT_ROOT / "research" / "autonomous_runs"
+    autonomous_dir = PROJECT_ROOT / "research" / ("smoke_runs" if args.use_template_proposal else "autonomous_runs")
     started_at = time.monotonic()
     api_calls = 0
     errors = 0
@@ -106,13 +106,14 @@ def main() -> int:
             if args.use_template_proposal:
                 proposal = _template_proposal()
             else:
+                api_calls += 1  # Count attempted requests, including failures.
+                cumulative_cost_usd += estimated_cost  # Reserve estimated cost before request.
                 llm_result = generate_json_with_usage(_system_prompt(), prompt)
                 proposal = llm_result.payload
                 usage = llm_result.usage
                 model = llm_result.model
                 actual_cost = _cost_from_usage(model, usage, fallback_cost=estimated_cost)
-                cumulative_cost_usd += actual_cost
-                api_calls += 1
+                cumulative_cost_usd += actual_cost - estimated_cost
             strategy = strategy_from_llm_json(proposal, feature_columns)
             fingerprint = _strategy_fingerprint(strategy.to_dict())
             feature_formulas = _generated_feature_formula_fingerprints(strategy.to_dict())
@@ -161,6 +162,8 @@ def main() -> int:
             "selection_evaluation": selection_record["evaluation"],
             "backtest_metrics": research_record["backtest_metrics"],
             "selection_backtest_metrics": selection_record["backtest_metrics"],
+            "research_context_diagnostics": [r.get("context_diagnostics") for r in research_record["records"]],
+            "selection_context_diagnostics": selection_record.get("context_diagnostics"),
             "research_experiment_record_paths": research_record["record_paths"],
             "selection_experiment_record_path": selection_record["record_path"],
             "strategy_fingerprint": fingerprint,
@@ -221,6 +224,7 @@ def _evaluate_pair(args: argparse.Namespace, strategy, pair: DatasetPair, output
             monthly_target_yen=args.monthly_target_yen,
             max_drawdown_yen=args.max_drawdown_yen,
             slippage_pips=args.slippage_pips,
+            compare_without_context=pair.role == "research",
         ),
     )
 
@@ -385,7 +389,7 @@ def _strategy_fingerprint(strategy: dict) -> str:
         key=lambda item: str(item["name"]),
     )
     return json.dumps(
-        {"generated_features": normalized_features, "rules": sorted(normalized, key=lambda item: item["side"])},
+        {"context_policy": strategy.get("metadata", {}).get("context_policy"), "generated_features": normalized_features, "rules": sorted(normalized, key=lambda item: item["side"])},
         sort_keys=True,
     )
 
@@ -480,7 +484,7 @@ def _template_proposal() -> dict:
             {
                 "side": "BUY",
                 "conditions": [
-                    {"feature": "adx_14", "comparator": "<=", "value": 20},
+                    {"feature": "ctx_regime_range", "comparator": "==", "value": 1},
                     {"feature": "bb_position", "comparator": "<=", "value": 0.16},
                     {"feature": "rsi_14", "comparator": "<=", "value": 39},
                     {"feature": "volatility_20_pips", "comparator": ">=", "value": 2.0},
@@ -491,7 +495,7 @@ def _template_proposal() -> dict:
             {
                 "side": "SELL",
                 "conditions": [
-                    {"feature": "adx_14", "comparator": "<=", "value": 20},
+                    {"feature": "ctx_regime_range", "comparator": "==", "value": 1},
                     {"feature": "bb_position", "comparator": ">=", "value": 0.84},
                     {"feature": "rsi_14", "comparator": ">=", "value": 61},
                     {"feature": "volatility_20_pips", "comparator": ">=", "value": 2.0},

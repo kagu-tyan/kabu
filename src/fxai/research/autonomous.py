@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import zlib
 from datetime import datetime, timezone
@@ -9,6 +10,7 @@ from typing import Any
 
 import pandas as pd
 
+from fxai.research.context_features import CONTEXT_CATEGORIES, CONTEXT_COLUMNS, CONTEXT_POLICY
 from fxai.research.generated_features import validate_generated_feature_specs
 from fxai.research.strategy_spec import FeatureCondition, SignalRule, StrategySpec
 
@@ -17,9 +19,12 @@ ALLOWED_COMPARATORS: set[str] = {">", ">=", "<", "<=", "==", "!="}
 RESERVED_COLUMNS = {"timestamp", "future_return_pips", "target"}
 
 
-def feature_columns_from_dataset(dataset_path: Path) -> list[str]:
+def feature_columns_from_dataset(dataset_path: Path, *, include_context: bool = False) -> list[str]:
     dataset = pd.read_parquet(dataset_path)
-    return [column for column in dataset.columns if column not in RESERVED_COLUMNS]
+    columns = [column for column in dataset.columns if column not in RESERVED_COLUMNS
+               and not column.startswith(("future_", "ctx_"))
+               and pd.api.types.is_numeric_dtype(dataset[column])]
+    return columns + list(CONTEXT_COLUMNS) if include_context else columns
 
 
 def build_research_prompt(
@@ -31,7 +36,14 @@ def build_research_prompt(
     feature_columns: list[str],
 ) -> str:
     history = _history_summary(summary_path, detail_path, research_candles_paths)
-    autonomous_history = _autonomous_history(autonomous_dir)
+    autonomous_history = _autonomous_history(autonomous_dir, research_candles_paths)
+    context_instruction = (
+        'Each rule must include an affirmative context category condition (ctx_regime_* or ctx_phase_*, comparator ==, value 1). '
+        'These categories are one-hot numeric flags. ctx_ready is enforced separately. '
+        'Do not use mixed/uncertain categories for entries. Use a distinct entry trigger and spread filter. '
+        'Momentum is ATR-normalized price movement; body balance is a price-action proxy, not actual order flow.'
+        if "ctx_ready" in feature_columns else "Use the available legacy regime features."
+    )
     return f"""
 Goal:
 - Start with a causal market-context hypothesis: broad direction, local phase, momentum change and uncertainty.
@@ -93,6 +105,7 @@ Output exactly one JSON object with this shape:
 }}
 
 Hard constraints:
+- {context_instruction}
 - Treat repeated failure themes as evidence. If recent attempts failed with mean-reversion plus narrow-spread filters, move to a materially different market hypothesis unless you can explain a genuinely new mechanism.
 - Do not reuse the same generated feature formula from prior autonomous attempts. Create a different formula structure or leave generated_features empty and explain the feature idea.
 - Avoid pure threshold tweaking. The new proposal should change at least one of: market regime concept, generated feature mechanism, entry logic, or risk filter logic.
@@ -126,6 +139,7 @@ def strategy_from_llm_json(payload: dict[str, Any], feature_columns: list[str]) 
     if not isinstance(rules_payload, list) or not 1 <= len(rules_payload) <= 2:
         raise ValueError("rules must contain 1 or 2 BUY/SELL rules")
 
+    context_required = "ctx_ready" in feature_columns
     rules = []
     for rule_payload in rules_payload:
         if not isinstance(rule_payload, dict):
@@ -139,6 +153,12 @@ def strategy_from_llm_json(payload: dict[str, Any], feature_columns: list[str]) 
         conditions = [_condition_from_payload(item, allowed_features) for item in conditions_payload]
         if not any(condition.feature == "spread_pips" for condition in conditions):
             raise ValueError("each rule must include a spread_pips condition")
+        if context_required:
+            if not any(c.feature in CONTEXT_CATEGORIES and c.feature not in {"ctx_regime_mixed", "ctx_phase_uncertain"}
+                       and c.comparator == "==" and c.value == 1 for c in conditions):
+                raise ValueError("Each rule requires an affirmative market context category")
+            if not any(not c.feature.startswith("ctx_") and c.feature != "spread_pips" for c in conditions):
+                raise ValueError("Each rule requires an entry trigger distinct from context and spread")
         rules.append(SignalRule(side=side, conditions=conditions))
 
     metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
@@ -150,6 +170,10 @@ def strategy_from_llm_json(payload: dict[str, Any], feature_columns: list[str]) 
         "feature_ideas": payload.get("feature_ideas", []),
         "generated_features": generated_features,
     }
+    if context_required:
+        metadata["context_policy"] = CONTEXT_POLICY
+    else:
+        metadata.pop("context_policy", None)
     return StrategySpec(
         strategy_id=strategy_id,
         name=name,
@@ -204,16 +228,20 @@ def _history_summary(summary_path: Path, detail_path: Path, research_candles_pat
     return json.dumps({"top": ranked[:4], "bottom": ranked[-4:]}, ensure_ascii=False, indent=2)
 
 
-def _autonomous_history(autonomous_dir: Path) -> str:
+def _autonomous_history(autonomous_dir: Path, research_candles_paths: list[Path]) -> str:
     if not autonomous_dir.exists():
         return "No previous autonomous attempts found."
     rows = []
+    expected = {str(p.resolve()) for p in research_candles_paths}
     for path in sorted(autonomous_dir.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             continue
-        if record.get("data_role") != "research":
+        if record.get("data_role") != "research" or record.get("llm_model") == "template":
+            continue
+        recorded = {str(Path(p).resolve()) for p in record.get("research_candles", [])}
+        if recorded != expected:
             continue
         strategy = record.get("strategy", {})
         metadata = strategy.get("metadata", {})
@@ -253,7 +281,7 @@ def _condition_from_payload(payload: Any, allowed_features: set[str]) -> Feature
     if comparator not in ALLOWED_COMPARATORS:
         raise ValueError(f"unsupported comparator: {comparator}")
     value = payload.get("value")
-    if not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError(f"condition value must be numeric for feature: {feature}")
     return FeatureCondition(feature=feature, comparator=comparator, value=float(value))  # type: ignore[arg-type]
 

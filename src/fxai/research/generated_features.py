@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import re
+import math
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 
@@ -37,6 +39,7 @@ def apply_generated_features(data: pd.DataFrame, feature_specs: list[dict[str, A
         return data
     if len(feature_specs) > MAX_FEATURES:
         raise ValueError(f"generated_features exceeds max count: {MAX_FEATURES}")
+    feature_specs = validate_generated_feature_specs(feature_specs, list(data.columns))
     result = data.copy()
     original_rows = len(result)
     for spec in feature_specs:
@@ -44,12 +47,12 @@ def apply_generated_features(data: pd.DataFrame, feature_specs: list[dict[str, A
         if name in result.columns:
             raise ValueError(f"generated feature already exists: {name}")
         formula = spec.get("formula")
-        result[name] = _eval_formula(formula, result).replace([float("inf"), float("-inf")], pd.NA)
-    result = result.dropna().reset_index(drop=True)
-    if original_rows and len(result) < max(MIN_RETAINED_ROWS, int(original_rows * MIN_RETAINED_RATE)):
+        result[name] = _eval_formula(formula, result).replace([np.inf, -np.inf], np.nan)
+    usable_rows = int(result[[spec["name"] for spec in feature_specs]].notna().all(axis=1).sum())
+    if original_rows and usable_rows < max(MIN_RETAINED_ROWS, int(original_rows * MIN_RETAINED_RATE)):
         raise ValueError(
             "generated features shortened the evaluation period too much: "
-            f"{len(result)}/{original_rows} rows retained"
+            f"{usable_rows}/{original_rows} rows usable"
         )
     return result
 
@@ -118,7 +121,7 @@ def _eval_formula(node: Any, data: pd.DataFrame) -> pd.Series:
             return left - right
         if op == "mul":
             return left * right
-        return left / right.replace(0, pd.NA)
+        return left / right.replace(0, np.nan)
     if op == "abs":
         return _eval_formula(node.get("value"), data).abs()
     if op == "neg":
@@ -144,7 +147,7 @@ def _eval_formula(node: Any, data: pd.DataFrame) -> pd.Series:
         window = _window(node.get("window"))
         mean = value.rolling(window, min_periods=window).mean()
         std = value.rolling(window, min_periods=window).std()
-        return (value - mean) / std.replace(0, pd.NA)
+        return (value - mean) / std.replace(0, np.nan)
     raise ValueError(f"unhandled formula op: {op}")
 
 
@@ -155,7 +158,7 @@ def _validate_formula(node: Any, available_columns: set[str]) -> None:
     if op not in ALLOWED_OPS:
         raise ValueError(f"unsupported formula op: {op}")
     if op == "const":
-        if not isinstance(node.get("value"), (int, float)):
+        if isinstance(node.get("value"), bool) or not isinstance(node.get("value"), (int, float)) or not math.isfinite(node["value"]):
             raise ValueError("const value must be numeric")
         return
     if op == "column":

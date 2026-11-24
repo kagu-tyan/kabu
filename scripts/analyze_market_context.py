@@ -1,6 +1,11 @@
 """Offline market context analysis; use training data only for outcome statistics."""
 import argparse
 from pathlib import Path
+import sys
+
+SRC_DIR = Path(__file__).resolve().parents[1] / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 import pandas as pd
 from fxai.research.market_context import build_market_context, summarize_outcomes
 

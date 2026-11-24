@@ -48,3 +48,5 @@ re-evaluation is explicitly recorded and is not an untouched holdout result.
 The context baseline uses a horizon-normalized directional movement score and retains
 broad direction during a medium-horizon pause; opposite medium and long directions
 become a transition candidate. Thresholds require empirical validation.
+
+Invalid LLM proposals are rejected and retried with validator feedback within the existing API, error, runtime and estimated-cost limits. --iterations counts completed evaluations; --max-api-calls counts requests, including rejected proposals. Identical executable rules are rejected even if generated feature names change, but meaningful features can be reused in distinct hypotheses. For a three-evaluation trial, allow up to six calls. Evaluation/infrastructure failures stop for inspection rather than silently retrying.

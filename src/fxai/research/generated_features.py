@@ -73,12 +73,15 @@ def validate_generated_feature_specs(specs: Any, base_columns: list[str]) -> lis
         if name in available:
             raise ValueError(f"generated feature conflicts with existing column: {name}")
         formula = spec.get("formula")
-        stats = _formula_stats(formula)
-        if stats["depth"] > MAX_DEPTH:
-            raise ValueError(f"generated feature formula depth exceeds {MAX_DEPTH}")
-        if stats["nodes"] > MAX_NODES:
-            raise ValueError(f"generated feature formula nodes exceeds {MAX_NODES}")
-        _validate_formula(formula, available)
+        try:
+            stats = _formula_stats(formula)
+            if stats["depth"] > MAX_DEPTH:
+                raise ValueError(f"generated feature formula depth exceeds {MAX_DEPTH}")
+            if stats["nodes"] > MAX_NODES:
+                raise ValueError(f"generated feature formula nodes exceeds {MAX_NODES}")
+            _validate_formula(formula, available)
+        except ValueError as exc:
+            raise ValueError(f"{name}: {exc}") from exc
         available.add(name)
         validated.append(
             {
@@ -186,7 +189,7 @@ def _validate_formula(node: Any, available_columns: set[str]) -> None:
 
 
 def _positive_int(value: Any, name: str) -> int:
-    if not isinstance(value, int) or value <= 0 or value > MAX_WINDOW:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0 or value > MAX_WINDOW:
         raise ValueError(f"{name} must be an integer between 1 and {MAX_WINDOW}")
     return value
 
@@ -196,10 +199,12 @@ def _window(value: Any) -> int:
 
 
 def _formula_stats(node: Any, *, depth: int = 1) -> dict[str, int]:
+    if depth > MAX_DEPTH:
+        raise ValueError(f"generated feature formula depth exceeds {MAX_DEPTH}")
     if not isinstance(node, dict):
-        raise ValueError("formula node must be an object")
+        raise ValueError("formula node must be an object (use column/name or const/value for operands)")
     op = node.get("op")
-    if op not in ALLOWED_OPS:
+    if not isinstance(op, str) or op not in ALLOWED_OPS:
         raise ValueError(f"unsupported formula op: {op}")
     child_nodes = []
     if op in {"add", "sub", "mul", "div"}:

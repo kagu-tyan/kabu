@@ -20,7 +20,7 @@ from fxai.research.autonomous import (
 )
 from fxai.research.context_features import training_context_evidence
 from fxai.research.data_split import build_manual_research_data_split, build_research_data_split
-from fxai.research.llm import generate_json_with_usage
+from fxai.research.llm import LLMConfig, generate_json_with_usage
 from fxai.research.runner import ResearchRunConfig, run_research_strategy
 from fxai.research.partitions import file_sha256
 
@@ -41,7 +41,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--monthly-target-yen", type=float, default=0.0)
     parser.add_argument("--max-drawdown-yen", type=float, default=10_000.0)
     parser.add_argument("--min-dataset-rows", type=int, default=80)
-    parser.add_argument("--iterations", type=int, default=1, help="Number of autonomous research iterations to run.")
+    parser.add_argument("--iterations", type=int, default=1, help="Target number of completed research evaluations; invalid proposals do not count.")
     parser.add_argument("--max-api-calls", type=int, default=5)
     parser.add_argument("--max-runtime-seconds", type=int, default=900)
     parser.add_argument("--max-errors", type=int, default=5)
@@ -59,6 +59,9 @@ def main() -> int:
     args = parse_args()
     if args.iterations <= 0:
         raise SystemExit("--iterations must be positive.")
+    if args.max_api_calls <= 0 or args.max_errors <= 0 or args.max_runtime_seconds <= 0 or args.max_estimated_cost_usd <= 0:
+        raise SystemExit("Research limits must be positive.")
+    llm_config = None if args.use_template_proposal else LLMConfig.from_env()
     data_split = _data_split(args)
     research_pairs = data_split.research
     research_pair = research_pairs[-1]
@@ -75,19 +78,23 @@ def main() -> int:
     errors = 0
     cumulative_cost_usd = 0.0
     seen_fingerprints = _load_seen_fingerprints(autonomous_dir)
-    seen_feature_formulas = _load_seen_feature_formulas(autonomous_dir)
+    completed = 0
+    attempts = 0
+    feedback = ""
 
     print("Data split:")
     print(json.dumps(data_split.to_dict(), ensure_ascii=False, indent=2))
 
-    for iteration in range(1, args.iterations + 1):
+    while completed < args.iterations:
+        iteration = completed + 1
         if time.monotonic() - started_at > args.max_runtime_seconds:
             print("Stopping: max runtime reached.")
             break
         if api_calls >= args.max_api_calls:
             print("Stopping: max API call count reached.")
             break
-        print(f"=== Autonomous iteration {iteration}/{args.iterations} ===")
+        attempts += 1
+        print(f"=== Autonomous iteration {iteration}/{args.iterations} (attempt {attempts}) ===")
         proposal = None
         usage = {}
         model = "unknown"
@@ -101,6 +108,9 @@ def main() -> int:
             feature_columns=feature_columns,
             context_evidence=context_evidence,
         )
+        if feedback:
+            prompt += "\n\nPrevious proposal rejected by the validator (not a market result):\n" + feedback
+            prompt += "\nCorrect the error. If a generated feature is unnecessary or difficult to express, use generated_features: [] and existing columns. Do not weaken safety constraints."
         estimated_cost = _estimate_prompt_cost(prompt, args.estimated_cost_per_1k_tokens)
         if cumulative_cost_usd + estimated_cost > args.max_estimated_cost_usd:
             print(
@@ -108,6 +118,7 @@ def main() -> int:
                 f"{cumulative_cost_usd + estimated_cost:.4f} exceeds cap {args.max_estimated_cost_usd:.4f}."
             )
             break
+        stage = "proposal"
         try:
             model = "template"
             if args.use_template_proposal:
@@ -115,21 +126,18 @@ def main() -> int:
             else:
                 api_calls += 1  # Count attempted requests, including failures.
                 cumulative_cost_usd += estimated_cost  # Reserve estimated cost before request.
-                llm_result = generate_json_with_usage(_system_prompt(), prompt)
+                llm_result = generate_json_with_usage(_system_prompt(), prompt, llm_config)
                 proposal = llm_result.payload
                 usage = llm_result.usage
                 model = llm_result.model
                 actual_cost = _cost_from_usage(model, usage, fallback_cost=estimated_cost)
                 cumulative_cost_usd += actual_cost - estimated_cost
+            stage = "validation"
             strategy = strategy_from_llm_json(proposal, feature_columns)
             fingerprint = _strategy_fingerprint(strategy.to_dict())
-            feature_formulas = _generated_feature_formula_fingerprints(strategy.to_dict())
             if not args.use_template_proposal and fingerprint in seen_fingerprints:
-                raise ValueError("Duplicate or near-duplicate strategy conditions detected.")
-            if not args.use_template_proposal and feature_formulas and feature_formulas.issubset(seen_feature_formulas):
-                raise ValueError("Generated feature formula was already tested in prior autonomous research.")
-            seen_fingerprints.add(fingerprint)
-            seen_feature_formulas.update(feature_formulas)
+                raise ValueError("Duplicate executable strategy detected. Change the market hypothesis or entry conditions, not just its name.")
+            stage = "evaluation"
             research_record = _evaluate_research_pairs(args, strategy, research_pairs, autonomous_dir)
             selection_record = _evaluate_pair(args, strategy, selection_pair, autonomous_dir)
         except Exception as exc:
@@ -144,6 +152,8 @@ def main() -> int:
                     "llm_actual_or_estimated_cost_usd": actual_cost,
                     "error": f"{type(exc).__name__}: {exc}",
                     "iteration": iteration,
+                    "attempt": attempts,
+                    "stage": stage,
                     "note": "Autonomous iteration failed before a complete research/selection evaluation.",
                 },
                 autonomous_dir,
@@ -153,6 +163,11 @@ def main() -> int:
             if errors >= args.max_errors:
                 print("Stopping: max error count reached.")
                 break
+            if args.use_template_proposal or stage == "evaluation" or not isinstance(exc, ValueError):
+                print("Stopping: API/configuration or evaluation error requires inspection.")
+                break
+            feedback = f"{type(exc).__name__}: {str(exc)[:800]}"
+            print("Retrying with validation feedback, within remaining API/cost limits.")
             continue
 
         autonomous_record = {
@@ -187,6 +202,9 @@ def main() -> int:
             "note": "Generated strategy was evaluated on research and selection windows only. Final holdout is not touched.",
         }
         saved_path = save_autonomous_research_record(autonomous_record, autonomous_dir)
+        seen_fingerprints.add(fingerprint)
+        completed += 1
+        feedback = ""
 
         print(f"Generated strategy: {strategy.strategy_id} - {strategy.name}")
         print(f"Hypothesis: {strategy.hypothesis}")
@@ -195,7 +213,9 @@ def main() -> int:
         print(f"Research Stability score: {_stability_score(research_record['evaluation']):.1f}")
         print(f"Selection Stability score: {_stability_score(selection_record['evaluation']):.1f}")
         print(f"Saved autonomous record: {saved_path}")
-    return 0
+    print(f"Research summary: completed={completed}/{args.iterations}; attempts={attempts}; "
+          f"errors={errors}; API calls={api_calls}; estimated cost USD={cumulative_cost_usd:.6f}")
+    return 0 if completed == args.iterations else 1
 
 
 def _data_split(args: argparse.Namespace):
@@ -391,51 +411,32 @@ def _model_prices(model: str) -> tuple[float, float]:
 
 
 def _strategy_fingerprint(strategy: dict) -> str:
-    rules = strategy.get("rules", [])
-    generated_features = strategy.get("metadata", {}).get("generated_features", [])
+    """Compare executable rules, independent of generated-feature aliases."""
+    formulas = {}
+    def expand(node):
+        if isinstance(node, dict):
+            if node.get("op") == "column" and node.get("name") in formulas:
+                return formulas[node["name"]]
+            return {key: expand(value) for key, value in node.items()}
+        if isinstance(node, list):
+            return [expand(value) for value in node]
+        return node
+    for item in strategy.get("metadata", {}).get("generated_features", []):
+        formulas[item["name"]] = expand(item["formula"])
     normalized = []
-    for rule in rules:
-        conditions = sorted(rule.get("conditions", []), key=lambda item: (item["feature"], item["comparator"], item["value"]))
-        normalized.append({"side": rule.get("side"), "conditions": conditions})
-    normalized_features = sorted(
-        [
-            {"name": item.get("name"), "formula": item.get("formula")}
-            for item in generated_features
-        ],
-        key=lambda item: str(item["name"]),
-    )
+    for rule in strategy.get("rules", []):
+        conditions = [
+            {"feature": formulas.get(item["feature"], item["feature"]),
+             "comparator": item["comparator"], "value": float(item["value"])}
+            for item in rule.get("conditions", [])
+        ]
+        normalized.append({"side": rule.get("side"),
+                           "conditions": sorted(conditions, key=lambda item: json.dumps(item, sort_keys=True))})
     return json.dumps(
-        {"context_policy": strategy.get("metadata", {}).get("context_policy"), "generated_features": normalized_features, "rules": sorted(normalized, key=lambda item: item["side"])},
+        {"context_policy": strategy.get("metadata", {}).get("context_policy"),
+         "rules": sorted(normalized, key=lambda item: json.dumps(item, sort_keys=True))},
         sort_keys=True,
     )
-
-
-def _generated_feature_formula_fingerprints(strategy: dict) -> set[str]:
-    generated_features = strategy.get("metadata", {}).get("generated_features", [])
-    fingerprints = set()
-    for item in generated_features:
-        formula = item.get("formula")
-        if formula:
-            fingerprints.add(json.dumps(formula, sort_keys=True))
-    return fingerprints
-
-
-def _load_seen_feature_formulas(autonomous_dir: Path) -> set[str]:
-    formulas = set()
-    if not autonomous_dir.exists():
-        return formulas
-    for path in autonomous_dir.glob("*.json"):
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            continue
-        strategy = record.get("strategy") or record.get("proposal") or {}
-        formulas.update(_generated_feature_formula_fingerprints({"metadata": strategy.get("metadata", {}), **strategy}))
-        for item in strategy.get("generated_features", []):
-            formula = item.get("formula")
-            if formula:
-                formulas.add(json.dumps(formula, sort_keys=True))
-    return formulas
 
 
 def _load_seen_fingerprints(autonomous_dir: Path) -> set[str]:
@@ -445,11 +446,10 @@ def _load_seen_fingerprints(autonomous_dir: Path) -> set[str]:
     for path in autonomous_dir.glob("*.json"):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+            if record.get("data_role") == "research" and record.get("llm_model") != "template":
+                fingerprints.add(_strategy_fingerprint(record["strategy"]))
+        except (OSError, ValueError, KeyError, TypeError):
             continue
-        fingerprint = record.get("strategy_fingerprint")
-        if isinstance(fingerprint, str):
-            fingerprints.add(fingerprint)
     return fingerprints
 
 

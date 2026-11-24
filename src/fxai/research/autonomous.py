@@ -92,12 +92,16 @@ Output exactly one JSON object with this shape:
     {{
       "side": "BUY",
       "conditions": [
+        {{"feature": "ctx_regime_up", "comparator": "==", "value": 1}},
+        {{"feature": "return_4", "comparator": ">", "value": 0.0001}},
         {{"feature": "spread_pips", "comparator": "<=", "value": 1.0}}
       ]
     }},
     {{
       "side": "SELL",
       "conditions": [
+        {{"feature": "ctx_regime_down", "comparator": "==", "value": 1}},
+        {{"feature": "return_4", "comparator": "<", "value": -0.0001}},
         {{"feature": "spread_pips", "comparator": "<=", "value": 1.0}}
       ]
     }}
@@ -111,9 +115,9 @@ Output exactly one JSON object with this shape:
 Hard constraints:
 - {context_instruction}
 - Treat repeated failure themes as evidence. If recent attempts failed with mean-reversion plus narrow-spread filters, move to a materially different market hypothesis unless you can explain a genuinely new mechanism.
-- Do not reuse the same generated feature formula from prior autonomous attempts. Create a different formula structure or leave generated_features empty and explain the feature idea.
+- Reuse a meaningful generated feature when testing a different market hypothesis. Do not repeat an identical executable strategy or rename a feature to claim novelty. Prefer generated_features: [] when existing context features suffice.
 - Avoid pure threshold tweaking. The new proposal should change at least one of: market regime concept, generated feature mechanism, entry logic, or risk filter logic.
-- Recent failures have overused mean reversion, narrow spread, return_4 zscore, and simple volatility rolling std. Avoid those as the central idea.
+- Use actual recorded failures below rather than assuming a particular indicator or family has failed. Distinguish insufficient trade support from evidence against a hypothesis.
 - Prefer a different research theme such as session/time-of-day behavior, directional persistence, candle-sequence asymmetry, failed breakout/rejection, volatility contraction-to-expansion transition, range boundary migration, or spread shock avoidance.
 - If you use mean reversion again, it must include a genuinely new mechanism beyond spread and simple volatility filters.
 - The generated feature should measure a market behavior, not simply rename an existing technical indicator.
@@ -121,12 +125,13 @@ Hard constraints:
 - You may define up to 5 generated_features using the safe formula DSL, then use them in rule conditions.
 - Generated feature names must start with ai_feat_.
 - Formula ops allowed: const, column, add, sub, mul, div, abs, neg, lag, diff, rolling_mean, rolling_std, rolling_min, rolling_max, zscore.
+- Every formula operand must itself be a JSON object. column uses name; const uses numeric value; add/sub/mul/div use left and right; abs/neg use value; lag/diff use value and periods; rolling_* and zscore use value and window. Never use bare strings or numbers as operands.
 - Formula windows/periods must be positive and <= 384. Negative lag or future references are forbidden.
 - formula must be a nested JSON object. Do not write formulas as strings, prose, algebra text, or Python code.
 - If you cannot express a new feature with the DSL, put it in feature_ideas and leave generated_features empty.
 - Do not use timestamp, target, future_return_pips, or future information.
 - Use at most 2 BUY/SELL rules total.
-- Use 2 to 6 conditions per rule.
+- Use 3 to 6 conditions per context-first rule, including context, entry trigger and upper spread bound.
 - Always include a spread_pips filter.
 - Prefer robust hypotheses over overfit numeric tweaks. Use available regime features explicitly where relevant; do not invent unavailable columns. Context gating must be evaluated separately before deployment.
 - You may propose new feature ideas in feature_ideas, but rules must remain executable with existing features.
@@ -134,6 +139,8 @@ Hard constraints:
 
 
 def strategy_from_llm_json(payload: dict[str, Any], feature_columns: list[str]) -> StrategySpec:
+    if not isinstance(payload, dict):
+        raise ValueError("Strategy proposal must be a JSON object")
     generated_features = validate_generated_feature_specs(payload.get("generated_features", []), feature_columns)
     allowed_features = set(feature_columns) | {feature["name"] for feature in generated_features}
     strategy_id = _normalize_strategy_id(str(payload.get("strategy_id", "")))
@@ -264,6 +271,7 @@ def _autonomous_history(autonomous_dir: Path, research_candles_paths: list[Path]
                 "strategy_id": strategy.get("strategy_id"),
                 "hypothesis": strategy.get("hypothesis"),
                 "generated_features": metadata.get("generated_features", []),
+                "rules": strategy.get("rules", []),
                 "total_pnl": evaluation.get("total_pnl"),
                 "monthly_pnl": evaluation.get("monthly_pnl"),
                 "positive_month_rate": evaluation.get("positive_month_rate"),
@@ -273,8 +281,9 @@ def _autonomous_history(autonomous_dir: Path, research_candles_paths: list[Path]
                 "trade_count": evaluation.get("trade_count"),
                 "win_rate": evaluation.get("win_rate"),
                 "verdict": evaluation.get("verdict"),
-                "failure_analysis": metadata.get("failure_analysis"),
-                "next_research_direction": metadata.get("research_direction"),
+                "prior_hypothesis_rationale": metadata.get("failure_analysis"),
+                "prior_proposed_research_direction": metadata.get("research_direction"),
+                "context_diagnostics": record.get("research_context_diagnostics"),
             }
         )
     if not rows:

@@ -16,7 +16,8 @@ PHASES = ("range", "transition_candidate", "countertrend", "weakening", "continu
 NUMERIC = ("momentum_4", "momentum_16", "momentum_change_4", "body_balance",
            "upper_wick_ratio", "lower_wick_ratio", "rsi_change", "macd_hist_change",
            "pullback_atr", "rebound_atr", "regime_volatility_ratio",
-           "regime_short_efficiency", "regime_medium_efficiency", "regime_long_efficiency")
+           "regime_short_efficiency", "regime_medium_efficiency", "regime_long_efficiency",
+           "regime_medium_direction_score", "regime_long_direction_score")
 CONTEXT_CATEGORIES = tuple(f"ctx_regime_{x}" for x in REGIMES) + tuple(f"ctx_phase_{x}" for x in PHASES)
 CONTEXT_COLUMNS = ("ctx_ready",) + CONTEXT_CATEGORIES + tuple(f"ctx_{x}" for x in NUMERIC)
 

@@ -22,6 +22,7 @@ from fxai.research.context_features import training_context_evidence
 from fxai.research.data_split import build_manual_research_data_split, build_research_data_split
 from fxai.research.llm import generate_json_with_usage
 from fxai.research.runner import ResearchRunConfig, run_research_strategy
+from fxai.research.partitions import file_sha256
 
 
 def parse_args() -> argparse.Namespace:
@@ -63,6 +64,8 @@ def main() -> int:
     research_pair = research_pairs[-1]
     selection_pair = data_split.selection
     context_evidence = training_context_evidence([pair.candles for pair in research_pairs])
+    final_identity = {"candles_sha256": file_sha256(data_split.final_holdout.candles),
+                      "dataset_sha256": file_sha256(data_split.final_holdout.dataset)}
     feature_columns = feature_columns_from_dataset(research_pair.dataset, include_context=True)
     summary_path = PROCESSED_DIR / AUDJPY.symbol / "reports" / f"{AUDJPY.symbol}_research_strategy_comparison_summary.csv"
     detail_path = PROCESSED_DIR / AUDJPY.symbol / "reports" / f"{AUDJPY.symbol}_research_strategy_comparison_detail.csv"
@@ -162,6 +165,7 @@ def main() -> int:
             "selection_dataset": str(selection_pair.dataset),
             "selection_candles": str(selection_pair.candles),
             "slippage_pips": args.slippage_pips,
+            "final_identity": final_identity,
             "run_config": {"units": args.units, "monthly_target_yen": args.monthly_target_yen,
                            "max_drawdown_yen": args.max_drawdown_yen, "slippage_pips": args.slippage_pips},
             "evaluation": research_record["evaluation"],

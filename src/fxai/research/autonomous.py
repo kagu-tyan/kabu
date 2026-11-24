@@ -158,6 +158,8 @@ def strategy_from_llm_json(payload: dict[str, Any], feature_columns: list[str]) 
         if not any(condition.feature == "spread_pips" for condition in conditions):
             raise ValueError("each rule must include a spread_pips condition")
         if context_required:
+            if not any(c.feature == "spread_pips" and c.comparator in {"<", "<="} and c.value > 0 for c in conditions):
+                raise ValueError("Context-first rules require an upper bound on spread")
             if not any(c.feature in CONTEXT_CATEGORIES and c.feature not in {"ctx_regime_mixed", "ctx_phase_uncertain"}
                        and c.comparator == "==" and c.value == 1 for c in conditions):
                 raise ValueError("Each rule requires an affirmative market context category")
@@ -201,12 +203,10 @@ def _history_summary(summary_path: Path, detail_path: Path, research_candles_pat
         return "No prior comparison report found. Start with a conservative, testable hypothesis."
 
     detail = pd.read_csv(detail_path)
-    research_names = [path.name for path in research_candles_paths]
-    if "candles" in detail.columns:
-        mask = pd.Series(False, index=detail.index)
-        for research_name in research_names:
-            mask |= detail["candles"].astype(str).str.contains(re.escape(research_name), regex=True)
-        detail = detail[mask]
+    if "candles" not in detail.columns:
+        return "Comparison report has no auditable candle paths; excluded."
+    expected = {str(p.resolve()) for p in research_candles_paths}
+    detail = detail[detail["candles"].map(lambda value: str(Path(str(value)).resolve()) in expected)]
     if detail.empty:
         return "Prior rows are empty after validation split. Start with a conservative, testable hypothesis."
 
@@ -236,6 +236,7 @@ def _autonomous_history(autonomous_dir: Path, research_candles_paths: list[Path]
     if not autonomous_dir.exists():
         return "No previous autonomous attempts found."
     rows = []
+    family_stats: dict[str, dict] = {}
     expected = {str(p.resolve()) for p in research_candles_paths}
     for path in sorted(autonomous_dir.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
         try:
@@ -250,6 +251,14 @@ def _autonomous_history(autonomous_dir: Path, research_candles_paths: list[Path]
         strategy = record.get("strategy", {})
         metadata = strategy.get("metadata", {})
         evaluation = record.get("evaluation", {})
+        family = str(metadata.get("family", "other"))[:80]
+        stats = family_stats.setdefault(family, {"attempts": 0, "positive_total": 0, "passed": 0})
+        stats["attempts"] += 1
+        pnl = evaluation.get("total_pnl")
+        stats["positive_total"] += int(isinstance(pnl, (int, float)) and pnl > 0)
+        stats["passed"] += int(evaluation.get("passed") is True)
+        if len(rows) >= 8:
+            continue
         rows.append(
             {
                 "strategy_id": strategy.get("strategy_id"),
@@ -268,11 +277,10 @@ def _autonomous_history(autonomous_dir: Path, research_candles_paths: list[Path]
                 "next_research_direction": metadata.get("research_direction"),
             }
         )
-        if len(rows) >= 8:
-            break
     if not rows:
         return "No previous autonomous research attempts found."
-    return json.dumps(rows, ensure_ascii=False, indent=2)
+    families = dict(sorted(family_stats.items(), key=lambda item: item[1]["attempts"], reverse=True)[:12])
+    return json.dumps({"all_matching_runs_by_family": families, "recent_runs": rows}, ensure_ascii=False, indent=2)
 
 
 def _condition_from_payload(payload: Any, allowed_features: set[str]) -> FeatureCondition:

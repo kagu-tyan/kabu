@@ -57,3 +57,26 @@ def test_generated_features_preserve_timeline():
     output = apply_generated_features(data, [spec])
     assert len(output) == len(data)
     assert output["ai_feat_lag_test"].iloc[:2].isna().all()
+
+
+def test_broad_direction_survives_short_pullback():
+    from fxai.research.market_regime import classify_market_regime
+    from fxai.research.market_context import build_market_context
+    data = candles(800)
+    close = 90 + np.arange(len(data)) * .02
+    close[-8:] = close[-9] - np.arange(1,9)*.03
+    opened = np.r_[close[0],close[:-1]]
+    data["close_mid"] = close
+    data["open_mid"] = opened
+    data["high_mid"] = np.maximum(opened,close)+.02
+    data["low_mid"] = np.minimum(opened,close)-.02
+    regime = classify_market_regime(data).iloc[-1]
+    assert regime["market_regime"] == "up"
+    assert build_market_context(data).iloc[-1]["market_phase"] in {"countertrend","structure_break_candidate"}
+
+
+def test_gap_temporarily_disables_context():
+    data = candles()
+    data.loc[790:, "timestamp"] += pd.Timedelta(hours=2)
+    result = attach_context(data[["timestamp"]], data)
+    assert result["ctx_ready"].iloc[790:798].eq(0).all()

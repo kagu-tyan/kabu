@@ -38,3 +38,13 @@ After successful checks, run a small, cost-limited experiment:
 Cost is an estimate, not a provider-enforced spending limit. Research results are provisional;
 evaluate cost stress, trade support, contiguous time windows, drawdown, and unseen periods
 before considering paper trading. Historical backtesting does not prove future profitability.
+
+
+Final evaluation of a new candidate requires a completed non-template record, a passed
+selection gate, frozen configuration and unchanged final partition hashes. Previously
+evaluated overlapping periods are rejected even for a different strategy ID. Forced
+re-evaluation is explicitly recorded and is not an untouched holdout result.
+
+The context baseline uses a horizon-normalized directional movement score and retains
+broad direction during a medium-horizon pause; opposite medium and long directions
+become a transition candidate. Thresholds require empirical validation.

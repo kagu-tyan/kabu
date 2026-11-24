@@ -52,3 +52,27 @@ def test_path_screen_separate_from_endpoint_direction():
     endpoint = {k:{n:{"event":{"n":30}} for n in periods} for k in ("primary","overlapping_sensitivity")}
     assert path_screen(periods,periods,"favorable_first_10","higher",endpoint)["status"] == "exploratory_consistent_sign"
     assert path_screen(periods,periods,"favorable_first_10","lower",endpoint)["status"] == "not_replicated"
+
+
+def test_attach_paths_alignment_and_future_boundary():
+    from fxai.research.market_path import attach_paths
+    c = np.array([90.,90.11,90.21,90.08,90.04,90.50])
+    data = pd.DataFrame({"timestamp":pd.date_range("2023-01-01",periods=len(c),freq="15min",tz="UTC")})
+    for side,offset in (("mid",0),("bid",-.002),("ask",.002)):
+        for key,values in (("open",c),("close",c),("high",c+.01),("low",c-.01)):
+            data[f"{key}_{side}"] = values+offset
+    frame = pd.DataFrame({"origin_index":[0,1]},index=[7,9])
+    result = attach_paths(data,frame,3)
+    assert result.index.tolist() == [7,9]
+    assert result.loc[7,"path_up_close10_then_close20"]
+    assert result.loc[7,"path_up_close_giveback_10"]
+    assert result.loc[7,"path_up_signed_terminal"] == pytest.approx(8)
+    assert result.loc[9,"path_down_signed_terminal"] == pytest.approx(7)
+    altered = data.copy()
+    for k in altered.columns.drop("timestamp"):
+        altered.loc[5,k] += 1
+    pd.testing.assert_frame_equal(result,attach_paths(altered,frame,3))
+    altered = data.copy()
+    altered.loc[2:,"timestamp"] += pd.Timedelta(minutes=15)
+    with pytest.raises(ValueError,match="Non-contiguous"):
+        attach_paths(altered,frame,3)

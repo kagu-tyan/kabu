@@ -140,6 +140,12 @@ def main():
                 print(f"Round {i+1}: {h['scope']} / {h['base']} / {h['conditions']} / {h['direction']} / {h['horizon_bars']} bars", flush=True)
                 if event["status"] == "evaluated":
                     print(f"  {result['status']}: {', '.join(result['reasons']) or 'passed provisional screen'}", flush=True)
+                    for label in ("primary", "overlapping_sensitivity"):
+                        for period, stats in result[label].items():
+                            m = stats["matched"]
+                            delta = (f"{h['direction']}_delta={100*m['difference'][h['direction']]:+.1f}pp "
+                                     f"return_delta={m['difference']['return_pips']:+.2f}pips") if m else "no match"
+                            print(f"    {label}/{period}: matched={stats['matched_event_n']} controls={stats['matched_control_n']} {delta}", flush=True)
                 else:
                     print("  duplicate; skipped", flush=True)
             except Exception as exc:

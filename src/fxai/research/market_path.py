@@ -146,7 +146,7 @@ def path_screen(primary, sensitivity, question, expected, endpoint_periods):
                 reasons.append(tag+":insufficient_support")
             elif sign*p["matched"]["difference"][question] <= 0:
                 reasons.append(tag+":direction_not_replicated")
-            elif sum(sign[m["difference"]]>0 for m in p["monthly"]) <= len(p["monthly"])/2:
+            elif sum(sign * m["difference"] > 0 for m in p["monthly"]) <= len(p["monthly"])/2:
                 reasons.append(tag+":monthly_inconsistency")
     return {"status":"exploratory_consistent_sign" if not reasons else "inconclusive" if any("insufficient_support" in r for r in reasons) else "not_replicated",
             "reasons":reasons}

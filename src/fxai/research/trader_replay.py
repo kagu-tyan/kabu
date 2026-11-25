@@ -24,8 +24,9 @@ KEYS = ("market_regime", "market_phase", "regime_volatility")
 NUMERIC = ("momentum_4", "momentum_16", "momentum_change_4", "body_balance",
            "upper_wick_ratio", "lower_wick_ratio", "rsi_change", "macd_hist_change",
            "pullback_atr", "rebound_atr", "regime_volatility_ratio",
-           "regime_medium_direction_score", "regime_long_direction_score")
-SCALES = np.array([2, 4, 2, 0.5, 0.3, 0.3, 15, 0.5, 4, 4, 0.7, 2, 2])
+           "regime_medium_direction_score", "regime_long_direction_score",
+           "range_position_96", "dist_range_high_atr", "dist_range_low_atr")
+SCALES = np.array([2, 4, 2, 0.5, 0.3, 0.3, 15, 0.5, 4, 4, 0.7, 2, 2, 0.25, 2, 2])
 ACTIONS = ("WAIT", "BUY", "SELL", "HOLD", "EXIT")
 
 
@@ -348,6 +349,8 @@ Size, hard stop, drawdown and execution are controlled outside you. A WAIT also 
 ACTIVE_OPPORTUNITY_PROMPT = """Active opportunity evaluation mode.
 WAIT remains valid, but it is not the default safe answer. Opportunity cost matters.
 Before choosing WAIT, explicitly compare the best BUY and SELL thesis against spread, slippage, risk_pips, recent completed moves, historical frequencies, excursions, and invalidation.
+In range regimes, do not treat "range" as a reason to abstain by itself. Range edges can be tradable. Use range_position_96, dist_range_high_atr and dist_range_low_atr to distinguish upper edge, lower edge and dead-center chop.
+Near the lower range edge, evaluate BUY mean reversion unless downside break evidence is stronger. Near the upper range edge, evaluate SELL mean reversion unless upside break evidence is stronger.
 If one side has a plausible edge after costs and a clear invalidation within risk limits, choose BUY or SELL with a small risk_pips plan.
 If you still choose WAIT, reason must state the concrete missing condition that would have justified BUY or SELL, not just "range" or "uncertain".
 Do not force trades, do not widen risk, and do not invent confidence. The goal is to test whether a controlled active trader can beat passive abstention."""

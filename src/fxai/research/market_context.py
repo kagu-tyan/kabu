@@ -38,6 +38,12 @@ def build_market_context(candles: pd.DataFrame) -> pd.DataFrame:
     prior_low = l.shift(1).rolling(16).min()
     result["break_high"] = c.gt(prior_high)
     result["break_low"] = c.lt(prior_low)
+    range_high = h.shift(1).rolling(96).max()
+    range_low = l.shift(1).rolling(96).min()
+    range_width = (range_high - range_low).replace(0, np.nan)
+    result["range_position_96"] = (c - range_low) / range_width
+    result["dist_range_high_atr"] = (range_high - c) / atr
+    result["dist_range_low_atr"] = (c - range_low) / atr
     result["pullback_atr"] = (h.rolling(96).max()-c)/atr
     result["rebound_atr"] = (c-l.rolling(96).min())/atr
     direction = result["market_regime"]

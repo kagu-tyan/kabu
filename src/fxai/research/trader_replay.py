@@ -45,7 +45,6 @@ class ReplayConfig:
     max_drawdown_yen: float = 2000.0
     forecast_horizon: int | None = None
     max_reflection_calls: int = 0
-    study_memory: bool = False
     post_exit_learning: bool = False
     wait_learning: bool = False
     dynamic_timing: bool = False
@@ -57,8 +56,6 @@ class ReplayConfig:
             raise ValueError("Invalid WAIT learning flag")
         if type(self.post_exit_learning) is not bool:
             raise ValueError("Invalid post-exit learning flag")
-        if type(self.study_memory) is not bool:
-            raise ValueError("Invalid study memory flag")
         if type(self.max_reflection_calls) is not int or not 0 <= self.max_reflection_calls <= 100:
             raise ValueError("Invalid reflection call budget")
         if self.forecast_horizon is not None and (type(self.forecast_horizon) is not int or self.forecast_horizon not in HORIZONS):
@@ -326,8 +323,6 @@ Use recent_completed_move_pips_by_bars and context_change to assess changes; do 
 Explain what evidence changed your expectation, or why retaining it is justified. Never mechanically chase recent errors.
 Use past market experience as evidence, not certainty. WAIT is valid; never force a trade to demonstrate learning.
 If completed trade self-reviews are supplied, consider their conditional lessons and uncertainty alongside current evidence. They are unverified hypotheses, not mandatory trading rules.
-If market_study_memory is supplied, treat it as a frozen historical research snapshot, not a calibrated probability for the current event. Consider absolute frequencies, distribution, adverse excursions, horizon, sample support and differences from the present situation. Never force a trade from a provisional association. A not_replicated record means the stated hypothesis did not pass the screen, not that its opposite is true. Inconclusive means insufficient evidence; do not infer an edge.
-If autonomous_research_memory is supplied, inspect matching endpoint and landmark studies, including failed hypotheses. Compare absolute event/control frequencies, both periods and sensitivity, adverse excursions, and differences from current conditions. A landmark is the first observed close +/-10 pips from the original decision, not executable profit; its direction may oppose the position. Do not treat a missing match as negative evidence. Do not use a study to mechanically enter, hold or exit. In reason or learning_update, when relevant explain whether the research changed your judgment or why not. Never invent a study.
 A decision to WAIT is separate from a directional forecast: a market can be more likely to fall yet offer no worthwhile entry.
 Compare current historical frequencies and observed changes before estimating probabilities and signed expected_move_pips.
 Do not reuse prior probabilities simply because the prior action was WAIT. Keeping a forecast unchanged is valid if supported by evidence.
@@ -371,7 +366,7 @@ def validate_self_review(raw):
     return {key: _text(raw.get(key)) for key in REFLECTION_FIELDS}
 
 
-def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Callable[[dict], dict] | None = None, research_snapshot=None):
+def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Callable[[dict], dict] | None = None):
     """Return explicit decision journal, completed trades, and forecast scoring.
 
     The callback receives only the packet as of that completed bar. No orders.
@@ -387,14 +382,6 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     end = config.start_index + config.bars - 1
     data = data.iloc[:end + 1].copy()
     context = build_market_context(data)
-    study_snapshot = None
-    if config.study_memory:
-        from fxai.research.market_study import build_memory, recall_memory
-        study_snapshot = build_memory(data, config.start_index)
-    if research_snapshot is not None:
-        from fxai.research.frozen_research_memory import POLICY as MEMORY_POLICY, recall as recall_research
-        if research_snapshot.get("policy") != MEMORY_POLICY or pd.Timestamp(research_snapshot["known_at"]) > data.iloc[config.start_index]["timestamp"]:
-            raise ValueError("Research snapshot must predate replay start")
     from fxai.research.post_exit_review import review_trade, summarize as summarize_post_exit
     from fxai.research.wait_review import review_wait, summarize as summarize_wait, learning_packet
     waits, wait_reviews = [], []
@@ -667,17 +654,6 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         if config.wait_learning:
             packet["wait_learning"] = learning_packet(wait_reviews, current, known_at,
                                                       previous["known_at"] if previous else None)
-        if study_snapshot is not None:
-            continuous = i >= 95 and data["timestamp"].iloc[i-95:i+1].diff().iloc[1:].eq(STEP).all()
-            # Match using original unrounded features, not rounded packet values.
-            state = context.iloc[i]
-            packet["market_study_memory"] = recall_memory(
-                study_snapshot, state, break_low=bool(state["break_low"]),
-                continuous_lookback=bool(continuous and state["context_ready"]), known_at=known_at)
-            packet["market_study_warning"] = study_snapshot["warning"]
-        if research_snapshot is not None:
-            packet["autonomous_research_memory"] = recall_research(research_snapshot,data,context,i,pos,config.forecast_horizon)
-            packet["autonomous_research_warning"] = research_snapshot["warning"]
         if config.dynamic_timing:
             packet["decision_timing"] = timing
             reason = timing["reason"]
@@ -717,8 +693,6 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         benchmarks = forecast_benchmarks(packet["market_experience"], decision["forecast"]["horizon_bars"])
         journal.append({"event": "decision", **decision, "forecast_feedback": feedback,
                         "context_change": context_change, "forecast_benchmarks": benchmarks,
-                        **({"market_study_memory": packet["market_study_memory"]} if study_snapshot is not None else {}),
-                        **({"autonomous_research_memory": packet["autonomous_research_memory"]} if research_snapshot is not None else {}),
                         **({"post_exit_learning": packet["post_exit_learning"]} if config.post_exit_learning else {}),
                         **({"wait_learning": packet["wait_learning"]} if config.wait_learning else {}),
                         **({"decision_timing": timing} if config.dynamic_timing else {}),
@@ -756,8 +730,6 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     return {"policy": POLICY, "config": asdict(config), "calls": calls, "stopped": stopped,
             "processed_through_bar": data.iloc[last]["timestamp"].isoformat(),
             "decision_gate": decision_gate,
-            "market_study_snapshot": study_snapshot,
-            "autonomous_research_snapshot": research_snapshot,
             "post_exit_reviews": post_exit_reviews,
             "post_exit_summary": summarize_post_exit(trades, post_exit_reviews) if config.post_exit_learning else None,
             "wait_reviews": wait_reviews,

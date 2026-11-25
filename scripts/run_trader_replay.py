@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd
 from fxai.research.llm import LLMConfig, generate_json_with_usage
 from fxai.research.partitions import load_partition_manifest, file_sha256
-from fxai.research.trader_replay import ReplayConfig, SYSTEM_PROMPT, REFLECTION_PROMPT, replay, smoke_decision
+from fxai.research.trader_replay import ACTIVE_OPPORTUNITY_PROMPT, REFLECTION_PROMPT, ReplayConfig, SYSTEM_PROMPT, replay, smoke_decision
 
 
 def main():
@@ -24,6 +24,7 @@ def main():
     p.add_argument("--dynamic-timing", action="store_true", help="Opt into bounded event-driven flat reviews.")
     p.add_argument("--wait-learning", action="store_true", help="Recall matured WAIT shadows; no additional API calls.")
     p.add_argument("--post-exit-learning", action="store_true", help="Recall matured post-exit diagnostics; no additional API calls.")
+    p.add_argument("--active-opportunity", action="store_true", help="Ask the model to evaluate opportunity cost before choosing WAIT.")
     p.add_argument("--bars", type=int, default=48)
     p.add_argument("--max-api-calls", type=int, default=12)
     p.add_argument("--max-reflection-calls", type=int, default=0,
@@ -76,6 +77,8 @@ def main():
                           "timeout_seconds": llm.timeout_seconds}
         print(f"Requested model: {llm.model}; fixed horizon: {a.forecast_horizon}; reasoning: {a.reasoning_effort}", flush=True)
         prompt = SYSTEM_PROMPT
+        if a.active_opportunity:
+            prompt += "\n" + ACTIVE_OPPORTUNITY_PROMPT
         if a.wait_learning:
             from fxai.research.wait_review import LEARNING_PROMPT
             prompt += "\n" + LEARNING_PROMPT
@@ -100,7 +103,7 @@ def main():
     result.update(data_role=a.data_role, research_candles_sha256=research_digest,
                   replay_candles_sha256=file_sha256(source), partition_start_index=a.start_index,
                   partition_offset=offset, source=str(source), mode="llm" if a.use_llm else "smoke", llm_usage=usage,
-                  model_settings=model_settings)
+                  model_settings=model_settings, active_opportunity=a.active_opportunity)
     out = ROOT / "research" / ("trader_replays" if a.use_llm else "trader_replay_smoke")
     out.mkdir(parents=True, exist_ok=True)
     dest = out / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".json")

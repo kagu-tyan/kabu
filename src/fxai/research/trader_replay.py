@@ -345,6 +345,14 @@ No invented probabilities from small samples; uncertainty is allowed. No promise
 Size, hard stop, drawdown and execution are controlled outside you. A WAIT also produces a forecast."""
 
 
+ACTIVE_OPPORTUNITY_PROMPT = """Active opportunity evaluation mode.
+WAIT remains valid, but it is not the default safe answer. Opportunity cost matters.
+Before choosing WAIT, explicitly compare the best BUY and SELL thesis against spread, slippage, risk_pips, recent completed moves, historical frequencies, excursions, and invalidation.
+If one side has a plausible edge after costs and a clear invalidation within risk limits, choose BUY or SELL with a small risk_pips plan.
+If you still choose WAIT, reason must state the concrete missing condition that would have justified BUY or SELL, not just "range" or "uncertain".
+Do not force trades, do not widen risk, and do not invent confidence. The goal is to test whether a controlled active trader can beat passive abstention."""
+
+
 REFLECTION_FIELDS = ("entry_assessment", "management_assessment", "exit_assessment",
                      "forecast_assessment", "lesson", "applicability", "uncertainty", "test_hypothesis")
 REFLECTION_PROMPT = """You are the same experimental AUD/JPY trader reviewing one completed trade.

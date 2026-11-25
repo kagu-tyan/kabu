@@ -104,7 +104,8 @@ def validate_decision(raw, position, config):
     probs = {k: _number(forecast.get(k), 0, 1) for k in ("up", "flat", "down")}
     if abs(sum(probs.values()) - 1) > 0.011:
         raise ValueError("Scenario probabilities must sum to 1")
-    result = {"action": action, "reason": _text(raw.get("reason")),
+    result = {"action": action, "market_read": _text(raw.get("market_read")),
+              "reason": _text(raw.get("reason")),
               "difference_from_expectation": _text(raw.get("difference_from_expectation")),
               "forecast": {"horizon_bars": forecast["horizon_bars"], **probs,
                            "expected_move_pips": _number(forecast.get("expected_move_pips"), -500, 500)}}
@@ -332,10 +333,11 @@ Write all explanatory text in Japanese; keep JSON keys, action names and numeric
 When holding, read the immutable original thesis and subsequent decisions. Compare actual progress to original and latest forecast.
 If post_exit_learning is supplied, inspect newly_available and related completed trade diagnostics. Distinguish the original forecast direction, actual executable PnL, post-exit path and fixed-horizon initial-stop shadow. A shadow that did better does not prove the actual exit was wrong; a shadow that did worse does not prove tightening is always correct. Consider whether the current thesis is invalidated or the move is ordinary adverse noise, and explain the relevance or limitations of any new diagnostic in learning_update. Do not widen an existing stop, raise risk, or use a single trade as a rule. Never infer an outcome for a pending review.
 Do not automatically exit just because a forecast target is reached; reassess extension or invalidation. Do not widen risk.
-Return only one JSON object. All five base top-level fields are required on every decision:
-action, reason, difference_from_expectation, learning_update, forecast, plus the action-specific fields when applicable.
+Return only one JSON object. All six base top-level fields are required on every decision:
+action, market_read, reason, difference_from_expectation, learning_update, forecast, plus the action-specific fields when applicable.
 The program attaches factual forecast review records automatically. Do not return forecast_review or copy its identifier. Interpret the supplied evidence in learning_update. At the first decision explain initial evidence and uncertainty.
 action: WAIT/BUY/SELL when flat, HOLD/EXIT when holding.
+market_read: your own concise read of the current market location and phase, in Japanese, <=600 characters. Do not merely repeat provided labels. Describe whether price is near a range edge, range center, breakout/rejection area, pullback, trend continuation or transition, and what would invalidate that read.
 reason and difference_from_expectation: nonempty explicit explanations, each <=600 characters.
 learning_update: Japanese explanation <=600 characters. If forecast_feedback.required_review is not null, interpret that specific completed prediction and explain the direction of the error, the relevant observed market change, and how the new forecast changes or why it stays. Do not merely restate the figures. If no new result, explicitly say so and use current observations without inventing a completed review.
 forecast: {horizon_bars:4 or 8 or 16, up: probability, flat: probability, down: probability, expected_move_pips: signed number}.
@@ -688,7 +690,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             if stage != "model_request" and isinstance(exc, ValueError):
                 error["validation_message"] = str(exc)
                 if isinstance(raw, dict):
-                    fields = ("action", "reason", "difference_from_expectation", "forecast",
+                    fields = ("action", "market_read", "reason", "difference_from_expectation", "forecast",
                               "forecast_review", "learning_update", "thesis", "invalidation",
                               "extension_condition", "risk_pips", "updated_expectation", "protective_price")
                     error["present_fields"] = [k for k in fields if k in raw]
@@ -764,7 +766,8 @@ def smoke_decision(packet):
         action = "EXIT" if len(packet["position"]["reviews"]) >= 2 else "HOLD"
     elif packet["context_ready"] and packet["context"]["market_regime"] in ("up", "down"):
         action = "BUY" if packet["context"]["market_regime"] == "up" else "SELL"
-    return {"action": action, "reason": "Synthetic smoke decision only",
+    return {"action": action, "market_read": "Synthetic market read only",
+            "reason": "Synthetic smoke decision only",
             "learning_update": "Synthetic feedback acknowledgment only",
             "difference_from_expectation": "Test chronological review", "forecast": {
                 "horizon_bars": packet.get("fixed_forecast_horizon") or 4, "up": .33, "flat": .34, "down": .33, "expected_move_pips": 0},

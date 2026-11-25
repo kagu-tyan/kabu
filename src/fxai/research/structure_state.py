@@ -34,4 +34,5 @@ def structure_integrity(swings: pd.DataFrame) -> pd.DataFrame:
             status=direction+"_broken" if broken else direction+"_intact"
         rows.append({"confirmed_direction":direction,"integrity":status,
                      "boundary":anchor,"new_break":new_break if key is not None else False})
-    return pd.DataFrame(rows,index=swings.index)
+    out = pd.DataFrame(rows,index=swings.index, columns=['confirmed_direction','integrity','boundary','new_break'])
+    return out.astype({'confirmed_direction':'object','integrity':'object','boundary':'float64','new_break':'bool'})

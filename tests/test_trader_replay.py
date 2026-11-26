@@ -1,9 +1,11 @@
 import numpy as np
 import pandas as pd
 import pytest
+import json
 
-from fxai.research.trader_replay import Experience, ReplayConfig, replay, smoke_decision, validate_decision
+from fxai.research.trader_replay import Experience, ReplayConfig, SYSTEM_PROMPT, _context, location_playbook, replay, smoke_decision, validate_decision
 from fxai.research.market_context import build_market_context
+from fxai.research.trader_experience_bank import load_experience_bank, retrieve_experience
 
 
 def candles(n=650):
@@ -74,6 +76,45 @@ def test_invalid_action_and_call_budget():
     assert result["stopped"] and result["calls"] == 1 and not result["trades"]
     result = replay(candles(), smoke_decision, ReplayConfig(start_index=550,bars=5,max_calls=1))
     assert result["calls"] == 1 and not result["trades"]
+
+
+def test_wait_while_holding_is_repaired_to_hold():
+    raw = smoke_decision({"position": {"reviews": []}, "fixed_forecast_horizon": 4,
+                          "risk_limits": {"max_risk_pips": 8}})
+    raw["action"] = "WAIT"
+    raw.pop("updated_expectation")
+    result = validate_decision(raw, {"side": 1}, ReplayConfig())
+    assert result["action"] == "HOLD"
+    assert result["action_repair"]["from"] == "WAIT"
+    assert result["updated_expectation"] == raw["reason"]
+
+
+def test_flat_decision_requires_explicit_opportunity_review():
+    raw = smoke_decision({"position": None, "context_ready": True,
+                          "context": {"market_regime": "range"},
+                          "fixed_forecast_horizon": 4,
+                          "risk_limits": {"max_risk_pips": 8}})
+    del raw["opportunity_review"]
+    result = validate_decision(raw, None, ReplayConfig())
+    assert result["opportunity_review_warnings"] == [{"field": "opportunity_review", "issue": "missing"}]
+    assert result["opportunity_review"]["buy_case"] == "missing"
+
+
+def test_opportunity_review_warns_future_hypothetical_without_stopping():
+    raw = smoke_decision({"position": None, "context_ready": True,
+                          "context": {"market_regime": "range"},
+                          "fixed_forecast_horizon": 4,
+                          "risk_limits": {"max_risk_pips": 8}})
+    raw["opportunity_review"]["buy_case"] = "価格が下限に近づいた場合だけ買いを検討します"
+    result = validate_decision(raw, None, ReplayConfig())
+    assert result["opportunity_review_warnings"] == [{"field": "buy_case", "issue": "future_hypothetical"}]
+    raw = smoke_decision({"position": None, "context_ready": True,
+                          "context": {"market_regime": "range"},
+                          "fixed_forecast_horizon": 4,
+                          "risk_limits": {"max_risk_pips": 8}})
+    raw["opportunity_review"]["buy_case"] = "価格が下限に接近して反発を待ちます"
+    result = validate_decision(raw, None, ReplayConfig())
+    assert result["opportunity_review_warnings"] == [{"field": "buy_case", "issue": "future_hypothetical"}]
 
 
 def test_forecast_matures_even_after_call_limit():
@@ -209,6 +250,284 @@ def test_ready_mixed_context_is_observed(monkeypatch):
     assert result["decision_gate"]["ready_by_regime"] == {"mixed": 3}
     assert result["decision_gate"]["ready_by_phase"] == {"uncertain": 3}
     assert result["decision_gate"]["context_not_ready"] == 0
+
+
+def test_prompt_requires_location_specific_playbook():
+    assert "market-location reasoning" in SYSTEM_PROMPT
+    assert "trend-continuation BUY" in SYSTEM_PROMPT
+    assert "lower-edge BUY" in SYSTEM_PROMPT
+    assert "upper-edge SELL" in SYSTEM_PROMPT
+    assert "Range is a trading context" in SYSTEM_PROMPT
+    assert "range_location_96" in SYSTEM_PROMPT
+    assert "Every market_read must name the current playbook candidate" in SYSTEM_PROMPT
+
+
+def test_range_location_context_marks_edges_and_center():
+    data = pd.DataFrame({"timestamp": pd.date_range("2023-01-02", periods=130, freq="15min", tz="UTC")})
+    close = np.full(130, 100.0)
+    close[110] = 99.2
+    close[115] = 100.0
+    close[120] = 100.8
+    for side, delta in (("mid", 0), ("bid", -.002), ("ask", .002)):
+        data[f"open_{side}"] = close + delta
+        data[f"close_{side}"] = close + delta
+        data[f"high_{side}"] = 101.0 + delta
+        data[f"low_{side}"] = 99.0 + delta
+    ctx = build_market_context(data)
+    assert ctx.loc[110, "range_location_96"] == "lower_edge"
+    assert ctx.loc[115, "range_location_96"] == "center"
+    assert ctx.loc[120, "range_location_96"] == "upper_edge"
+
+
+def test_location_playbook_uses_current_location():
+    lower = location_playbook({"range_location_96": "lower_edge", "market_regime": "range", "market_phase": "range"})
+    assert lower["primary_candidate"] == "range-edge BUY mean reversion"
+    assert "SELL downside breakout" in lower["opposing_candidate"]
+    center = location_playbook({"range_location_96": "center", "market_regime": "range", "market_phase": "range"})
+    assert "center-chop WAIT" in center["primary_candidate"]
+    assert "current bar" in SYSTEM_PROMPT
+
+
+def test_persistent_experience_bank_recalls_similar_wait_shadow(tmp_path):
+    record = {
+        "journal": [{
+            "event": "decision", "origin_index": 10, "known_at": "2023-01-01T00:00:00Z",
+            "action": "WAIT", "market_read": "range lower edge", "reason": "test",
+            "opportunity_review": {"buy_case": "now buy", "sell_case": "now sell", "wait_condition": "now wait"},
+            "forecast": {"horizon_bars": 8, "up": .4, "flat": .3, "down": .3, "expected_move_pips": 1},
+            "observed_context": {"market_regime": "range", "market_phase": "range",
+                                 "regime_volatility": "normal", "range_location_96": "lower_edge",
+                                 "momentum_4": 0, "momentum_16": 0, "momentum_change_4": 0,
+                                 "body_balance": 0, "upper_wick_ratio": 0, "lower_wick_ratio": 0,
+                                 "rsi_change": 0, "macd_hist_change": 0, "pullback_atr": 1,
+                                 "rebound_atr": 1, "regime_volatility_ratio": 1,
+                                 "regime_medium_direction_score": 0, "regime_long_direction_score": 0,
+                                 "range_position_96": .1, "dist_range_high_atr": 5,
+                                 "dist_range_low_atr": 1}
+        }],
+        "wait_reviews": [{
+            "origin_index": 10, "status": "completed", "classification": "buy_positive",
+            "actual_midpoint_pips": 5, "buy": {"pnl_pips": 4}, "sell": {"pnl_pips": -8}
+        }],
+        "trades": [],
+    }
+    (tmp_path / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    memories = load_experience_bank(tmp_path)
+    packet = retrieve_experience(memories, record["journal"][0]["observed_context"])
+    assert packet["memory_count"] == 1
+    assert packet["similar"][0]["outcome"]["classification"] == "buy_positive"
+    assert packet["similar"][0]["context"]["range_location_96"] == "lower_edge"
+    assert packet["outcome_evidence"]["wait_shadow"]["buy_positive"] == 1
+    assert packet["outcome_evidence"]["wait_shadow"]["mean_buy_pips"] == 4
+
+
+def test_experience_bank_prefers_outcome_memory_on_equal_distance():
+    context = {"market_regime": "range", "market_phase": "range",
+               "regime_volatility": "normal", "range_location_96": "center"}
+    memories = [
+        {"memory_id": "no_outcome", "context": context, "action": "WAIT", "outcome": None},
+        {"memory_id": "with_outcome", "context": context, "action": "WAIT",
+         "outcome": {"type": "wait_shadow", "classification": "sell_positive"}},
+    ]
+    packet = retrieve_experience(memories, context)
+    assert packet["similar"][0]["memory_id"] == "with_outcome"
+    assert packet["outcome_evidence"]["n"] == 1
+    assert packet["outcome_evidence"]["nearest"][0]["memory_id"] == "with_outcome"
+
+
+def test_experience_bank_recommends_probe_from_nearest_wait_shadows():
+    context = {"market_regime": "range", "market_phase": "range",
+               "regime_volatility": "normal", "range_location_96": "lower_edge"}
+    memories = []
+    for i, sell_pips in enumerate((6.0, 8.0, -2.0, 5.0)):
+        memories.append({"memory_id": f"m{i}", "context": context, "action": "WAIT",
+                         "outcome": {"type": "wait_shadow", "classification": "sell_positive",
+                                     "buy_pnl_pips": -10.0, "sell_pnl_pips": sell_pips},
+                         "outcome_label": "win_wait_sell" if sell_pips > 0 else "loss_wait"})
+    packet = retrieve_experience(memories, context)
+    assert packet["outcome_evidence"]["evidence_probe"]["side"] == "SELL"
+    assert packet["outcome_evidence"]["evidence_probe"]["mean_pips"] == 4.25
+    assert packet["winning_playbooks"]
+
+
+def test_experience_bank_blocks_probe_when_similar_executions_keep_losing():
+    context = {"market_regime": "range", "market_phase": "range",
+               "regime_volatility": "normal", "range_location_96": "upper_edge"}
+    memories = [
+        {"memory_id": f"wait{i}", "context": context, "action": "WAIT",
+         "outcome": {"type": "wait_shadow", "buy_pnl_pips": -8.0, "sell_pnl_pips": 10.0},
+         "outcome_label": "win_wait_sell"}
+        for i in range(3)
+    ]
+    memories.extend([
+        {"memory_id": f"exec{i}", "context": context, "action": "SELL",
+         "outcome": {"type": "executed_trade", "side": "SELL", "exit_reason": "hard_stop",
+                     "actual_exit_pips": -8.0, "original_horizon_signed_direction_pips": 18.0},
+         "outcome_label": "direction_ok_timing_loss"}
+        for i in range(3)
+    ])
+    packet = retrieve_experience(memories, context)
+    probe = packet["outcome_evidence"]["evidence_probe"]
+    assert probe["side"] is None
+    assert "timing/stop" in probe["reason"]
+    assert packet["loss_warnings"]
+    avoid = packet["outcome_evidence"]["loss_avoidance"]["avoid_sides"]
+    assert any(row["side"] == "SELL" for row in avoid)
+
+
+def test_experience_bank_preserves_post_exit_direction_diagnostic(tmp_path):
+    context = {"market_regime": "range", "market_phase": "range",
+               "regime_volatility": "normal", "range_location_96": "lower_edge"}
+    record = {
+        "journal": [{"event": "decision", "origin_index": 1, "known_at": "x",
+                     "action": "SELL", "observed_context": context,
+                     "forecast": {"horizon_bars": 8}}],
+        "trades": [{"original_decision": {"origin_index": 1}, "entry_index": 2,
+                    "side": -1, "pnl_yen": -80, "exit_reason": "hard_stop"}],
+        "post_exit_reviews": [{"entry_index": 2, "status": "completed",
+                               "actual_exit_pips": -8,
+                               "original_horizon_signed_direction_pips": 21.8,
+                               "initial_stop_shadow": {"status": "simulated"}}],
+    }
+    (tmp_path / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    packet = retrieve_experience(load_experience_bank(tmp_path), context)
+    outcome = packet["similar"][0]["outcome"]
+    assert outcome["original_horizon_signed_direction_pips"] == 21.8
+    assert packet["outcome_evidence"]["executed_trade"]["original_horizon_direction_positive"] == 1
+
+
+def test_replay_packet_includes_past_trader_experience():
+    packets = []
+    memory = {"memory_id": "test:1", "known_at": "x", "action": "WAIT",
+              "context": {"market_regime": "up", "market_phase": "continuation",
+                          "regime_volatility": "normal", "range_location_96": "center"},
+              "outcome": {"type": "wait_shadow", "classification": "buy_positive"}}
+    def decide(p):
+        packets.append(p)
+        return smoke_decision(p)
+    replay(candles(), decide, ReplayConfig(start_index=550, bars=5, max_calls=1),
+           experience_memories=[memory])
+    assert packets[0]["past_trader_experience"]["memory_count"] == 1
+
+
+def test_evidence_probe_trading_converts_wait_to_bounded_probe():
+    context = {"market_regime": "range", "market_phase": "range",
+               "regime_volatility": "normal", "range_location_96": "lower_edge"}
+    memories = [
+        {"memory_id": f"m{i}", "context": context, "action": "WAIT",
+         "outcome": {"type": "wait_shadow", "classification": "sell_positive",
+                     "buy_pnl_pips": -10.0, "sell_pnl_pips": pips},
+         "outcome_label": "win_wait_sell"}
+        for i, pips in enumerate((6.0, 8.0, 5.0))
+    ]
+    def decide(p):
+        raw = smoke_decision(p)
+        raw["action"] = "WAIT"
+        return raw
+    result = replay(candles(), decide,
+                    ReplayConfig(start_index=550, bars=5, max_calls=1,
+                                 evidence_probe_trading=True),
+                    experience_memories=memories)
+    decision = next(e for e in result["journal"] if e["event"] == "decision")
+    assert decision["model_action"] == "WAIT"
+    assert decision["action"] == "SELL"
+    assert decision["plan"]["risk_pips"] == 8.0
+
+
+def test_experience_loss_guard_converts_loss_dominant_entry_to_wait():
+    context = {"market_regime": "range", "market_phase": "range",
+               "regime_volatility": "normal", "range_location_96": "upper_edge"}
+    memories = [
+        {"memory_id": f"loss{i}", "context": context, "action": "SELL",
+         "outcome": {"type": "executed_trade", "side": "SELL", "exit_reason": "hard_stop",
+                     "actual_exit_pips": -8.0},
+         "outcome_label": "loss_executed"}
+        for i in range(3)
+    ]
+    def decide(p):
+        raw = smoke_decision(p)
+        raw["action"] = "SELL"
+        raw["thesis"] = "copy loss-dominant side"
+        raw["invalidation"] = "test"
+        raw["extension_condition"] = "test"
+        raw["risk_pips"] = 8.0
+        return raw
+    result = replay(candles(), decide,
+                    ReplayConfig(start_index=550, bars=5, max_calls=1),
+                    experience_memories=memories)
+    decision = next(e for e in result["journal"] if e["event"] == "decision")
+    assert decision["model_action"] == "SELL"
+    assert decision["action"] == "WAIT"
+    assert decision["experience_loss_guard"]["side"] == "SELL"
+
+
+def test_winning_playbook_only_blocks_entry_without_nearby_win():
+    context = {"market_regime": "range", "market_phase": "range",
+               "regime_volatility": "normal", "range_location_96": "upper_edge"}
+    memories = [
+        {"memory_id": "far_win", "context": {"market_regime": "down", "market_phase": "countertrend",
+                                             "regime_volatility": "normal", "range_location_96": "lower_edge"},
+         "action": "BUY", "outcome": {"type": "executed_trade", "side": "BUY", "actual_exit_pips": 12.0},
+         "outcome_label": "win_executed"}
+    ]
+    def decide(p):
+        raw = smoke_decision(p)
+        raw["action"] = "BUY"
+        raw["thesis"] = "unsupported buy"
+        raw["invalidation"] = "test"
+        raw["extension_condition"] = "test"
+        raw["risk_pips"] = 8.0
+        return raw
+    result = replay(candles(), decide,
+                    ReplayConfig(start_index=550, bars=5, max_calls=1,
+                                 winning_playbook_only=True),
+                    experience_memories=memories)
+    decision = next(e for e in result["journal"] if e["event"] == "decision")
+    assert decision["model_action"] == "BUY"
+    assert decision["action"] == "WAIT"
+    assert decision["winning_playbook_gate"]["blocked_side"] == "BUY"
+
+
+def test_winning_playbook_only_allows_nearby_win():
+    context = _context(build_market_context(candles()).iloc[550])
+    memories = [
+        {"memory_id": "near_win", "context": context,
+         "action": "BUY", "outcome": {"type": "executed_trade", "side": "BUY", "actual_exit_pips": 12.0},
+         "outcome_label": "win_executed"}
+    ]
+    def decide(p):
+        raw = smoke_decision(p)
+        raw["action"] = "BUY"
+        raw["thesis"] = "supported buy"
+        raw["invalidation"] = "test"
+        raw["extension_condition"] = "test"
+        raw["risk_pips"] = 8.0
+        return raw
+    result = replay(candles(), decide,
+                    ReplayConfig(start_index=550, bars=5, max_calls=1,
+                                 winning_playbook_only=True),
+                    experience_memories=memories)
+    decision = next(e for e in result["journal"] if e["event"] == "decision")
+    assert decision["action"] == "BUY"
+
+
+def test_month_pattern_gate_blocks_loss_dominant_calendar_month():
+    context = {"market_regime": "range", "market_phase": "range",
+               "regime_volatility": "normal", "range_location_96": "center"}
+    memories = [
+        {"memory_id": f"jan_sell_loss{i}", "known_at": f"2025-01-0{i + 1}T00:00:00Z",
+         "month_of_year": "01", "context": context, "action": "SELL",
+         "outcome": {"type": "executed_trade", "side": "SELL",
+                     "actual_exit_pips": -5.0, "exit_reason": "hard_stop"},
+         "outcome_label": "loss_executed"}
+        for i in range(8)
+    ]
+    packet = retrieve_experience(memories, context, known_at="2026-01-10T00:00:00Z")
+    month_gate = packet["outcome_evidence"]["month_pattern_gate"]
+    assert month_gate["month_of_year"] == "01"
+    assert month_gate["avoid_sides"][0]["side"] == "SELL"
+    avoid = packet["outcome_evidence"]["loss_avoidance"]["avoid_sides"]
+    assert any(row["side"] == "SELL" and row.get("month_of_year") == "01" for row in avoid)
 
 
 def test_missing_context_still_skips_and_reports(monkeypatch):

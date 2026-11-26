@@ -14,19 +14,29 @@ import pandas as pd
 from fxai.research.llm import LLMConfig, generate_json_with_usage
 from fxai.research.partitions import load_partition_manifest, file_sha256
 from fxai.research.trader_replay import ACTIVE_OPPORTUNITY_PROMPT, REFLECTION_PROMPT, ReplayConfig, SYSTEM_PROMPT, replay, smoke_decision
+from fxai.research.trader_experience_bank import load_experience_bank
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--split-manifest", type=Path, required=True)
     p.add_argument("--start-index", type=int, default=2000, help="Index relative to chosen partition.")
+    p.add_argument("--latest", action="store_true", help="Use the latest complete window in the chosen partition.")
     p.add_argument("--data-role", choices=("research","selection"), default="research")
     p.add_argument("--dynamic-timing", action="store_true", help="Opt into bounded event-driven flat reviews.")
     p.add_argument("--wait-learning", action="store_true", help="Recall matured WAIT shadows; no additional API calls.")
     p.add_argument("--post-exit-learning", action="store_true", help="Recall matured post-exit diagnostics; no additional API calls.")
     p.add_argument("--active-opportunity", action="store_true", help="Ask the model to evaluate opportunity cost before choosing WAIT.")
+    p.add_argument("--evidence-probe-trading", action="store_true",
+                   help="Research-only: convert WAIT into a small BUY/SELL probe when nearest matured memories favor a side.")
+    p.add_argument("--winning-playbook-only", action="store_true",
+                   help="Only open trades backed by nearby winning replay memories.")
     p.add_argument("--bars", type=int, default=48)
     p.add_argument("--max-api-calls", type=int, default=12)
+    p.add_argument("--initial-cash", type=float, default=100000.0)
+    p.add_argument("--units", type=int, default=1000)
+    p.add_argument("--max-drawdown-yen", type=float, default=2000.0)
+    p.add_argument("--max-risk-pips", type=float, default=15.0)
     p.add_argument("--max-reflection-calls", type=int, default=0,
                    help="Separate paid post-trade review call budget; 0 disables reviews.")
     p.add_argument("--forecast-horizon", type=int, choices=(4, 8, 16), default=None,
@@ -36,9 +46,13 @@ def main():
     p.add_argument("--max-completion-tokens", type=int,
                    help="Optional per-call completion token limit (includes reasoning tokens).")
     p.add_argument("--use-llm", action="store_true", help="Explicitly enable paid LLM calls; otherwise deterministic smoke.")
+    p.add_argument("--disable-experience-bank", action="store_true",
+                   help="Do not recall saved trader_replays as prior simulated experience.")
     a = p.parse_args()
     if not 1 <= a.max_api_calls <= 100 or not 1 <= a.bars <= 2000:
         p.error("Require 1..100 calls and 1..2000 bars per run")
+    if a.units <= 0 or a.initial_cash <= 0 or a.max_drawdown_yen <= 0 or a.max_risk_pips <= 0:
+        p.error("Cash, units, drawdown and risk must be positive")
     if a.max_completion_tokens is not None and not 1 <= a.max_completion_tokens <= 32768:
         p.error("Require 1..32768 completion tokens")
     if not 0 <= a.max_reflection_calls <= 20:
@@ -51,6 +65,8 @@ def main():
     research_source = paths["research_candles"]
     research_digest = file_sha256(research_source)
     chosen = prepare_candles(pd.read_parquet(source))
+    if a.latest:
+        a.start_index = max(1, len(chosen) - a.bars)
     if a.start_index<1 or a.start_index+a.bars>len(chosen):
         p.error("Replay range outside chosen partition")
     data = chosen
@@ -62,12 +78,18 @@ def main():
         offset = len(training)
         data = pd.concat([training,chosen],ignore_index=True)
     config = ReplayConfig(start_index=offset+a.start_index, bars=a.bars, max_calls=a.max_api_calls,
+                          initial_cash=a.initial_cash, units=a.units,
+                          max_drawdown_yen=a.max_drawdown_yen, max_risk_pips=a.max_risk_pips,
                           forecast_horizon=a.forecast_horizon, max_reflection_calls=a.max_reflection_calls,
                           post_exit_learning=a.post_exit_learning, wait_learning=a.wait_learning,
-                          dynamic_timing=a.dynamic_timing)
+                          dynamic_timing=a.dynamic_timing,
+                          evidence_probe_trading=a.evidence_probe_trading,
+                          winning_playbook_only=a.winning_playbook_only)
     usage = []
     model_settings = None
     reflect = None
+    out = ROOT / "research" / ("trader_replays" if a.use_llm else "trader_replay_smoke")
+    experience_memories = [] if a.disable_experience_bank else load_experience_bank(ROOT / "research" / "trader_replays")
     if a.use_llm:
         llm = replace(LLMConfig.from_env(), reasoning_effort=a.reasoning_effort,
                       max_completion_tokens=a.max_completion_tokens)
@@ -89,22 +111,31 @@ def main():
             result = generate_json_with_usage(prompt, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
             usage.append({"purpose": "decision", "model": result.model, "usage": result.usage})
             count = sum(u["purpose"] == "decision" for u in usage)
-            print(f"Decision {count}/{a.max_api_calls} at {packet['known_at']}: {result.payload.get('action')}", flush=True)
+            action = result.payload.get("action")
+            message = f"Decision {count}/{a.max_api_calls} at {packet['known_at']}: {action}"
+            print(message.encode("cp932", errors="replace").decode("cp932"), flush=True)
             return result.payload
         if a.max_reflection_calls:
             def reflect(packet):
-                print(f"Post-trade review at {packet['known_at']}", flush=True)
+                message = f"Post-trade review at {packet['known_at']}"
+                print(message.encode("cp932", errors="replace").decode("cp932"), flush=True)
                 result = generate_json_with_usage(REFLECTION_PROMPT, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
                 usage.append({"purpose": "reflection", "model": result.model, "usage": result.usage})
                 return result.payload
     else:
         decide = smoke_decision
-    result = replay(data, decide, config, reflect=reflect)
+    result = replay(data, decide, config, reflect=reflect, experience_memories=experience_memories)
     result.update(data_role=a.data_role, research_candles_sha256=research_digest,
                   replay_candles_sha256=file_sha256(source), partition_start_index=a.start_index,
                   partition_offset=offset, source=str(source), mode="llm" if a.use_llm else "smoke", llm_usage=usage,
-                  model_settings=model_settings, active_opportunity=a.active_opportunity)
-    out = ROOT / "research" / ("trader_replays" if a.use_llm else "trader_replay_smoke")
+                  model_settings=model_settings, active_opportunity=a.active_opportunity,
+                  evidence_probe_trading=a.evidence_probe_trading,
+                  winning_playbook_only=a.winning_playbook_only,
+                  account_settings={"initial_cash": a.initial_cash, "units": a.units,
+                                    "max_drawdown_yen": a.max_drawdown_yen,
+                                    "max_risk_pips": a.max_risk_pips},
+                  experience_bank={"enabled": not a.disable_experience_bank,
+                                   "memory_count": len(experience_memories)})
     out.mkdir(parents=True, exist_ok=True)
     dest = out / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".json")
     temp = dest.with_suffix(".tmp")

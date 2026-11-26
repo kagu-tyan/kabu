@@ -20,7 +20,7 @@ POLICY = "trader_replay_v12"
 PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
-KEYS = ("market_regime", "market_phase", "regime_volatility")
+KEYS = ("market_regime", "market_phase", "regime_volatility", "range_location_96")
 NUMERIC = ("momentum_4", "momentum_16", "momentum_change_4", "body_balance",
            "upper_wick_ratio", "lower_wick_ratio", "rsi_change", "macd_hist_change",
            "pullback_atr", "rebound_atr", "regime_volatility_ratio",
@@ -49,8 +49,14 @@ class ReplayConfig:
     post_exit_learning: bool = False
     wait_learning: bool = False
     dynamic_timing: bool = False
+    evidence_probe_trading: bool = False
+    winning_playbook_only: bool = False
 
     def validate(self):
+        if type(self.winning_playbook_only) is not bool:
+            raise ValueError("Invalid winning playbook only flag")
+        if type(self.evidence_probe_trading) is not bool:
+            raise ValueError("Invalid evidence probe trading flag")
         if type(self.dynamic_timing) is not bool:
             raise ValueError("Invalid dynamic timing flag")
         if type(self.wait_learning) is not bool:
@@ -89,11 +95,26 @@ def _text(value):
     return value.strip()
 
 
+def _current_opportunity_text(value):
+    return _text(value)
+
+
+def _opportunity_warnings(review):
+    banned = ("近づいた場合", "接近した場合", "接近して", "到達した場合", "if price approaches",
+              "if price reaches", "when price approaches", "when price reaches")
+    warnings = []
+    for field, text in review.items():
+        if any(term in text for term in banned):
+            warnings.append({"field": field, "issue": "future_hypothetical"})
+    return warnings
+
+
 def validate_decision(raw, position, config):
     """Normalize only allowlisted fields; never accept model-defined sizing."""
     if not isinstance(raw, dict):
         raise ValueError("Decision must be an object")
-    action = raw.get("action")
+    raw_action = raw.get("action")
+    action = "HOLD" if position and raw_action == "WAIT" else raw_action
     if action not in (("HOLD", "EXIT") if position else ("WAIT", "BUY", "SELL")):
         raise ValueError("Invalid action for position")
     forecast = raw.get("forecast")
@@ -109,6 +130,25 @@ def validate_decision(raw, position, config):
               "difference_from_expectation": _text(raw.get("difference_from_expectation")),
               "forecast": {"horizon_bars": forecast["horizon_bars"], **probs,
                            "expected_move_pips": _number(forecast.get("expected_move_pips"), -500, 500)}}
+    if action != raw_action:
+        result["action_repair"] = {"from": raw_action, "to": action,
+                                   "reason": "WAIT while holding is treated as HOLD"}
+    if not position:
+        review = raw.get("opportunity_review")
+        if not isinstance(review, dict):
+            result["opportunity_review"] = {
+                "buy_case": "missing",
+                "sell_case": "missing",
+                "wait_condition": "missing",
+            }
+            result["opportunity_review_warnings"] = [{"field": "opportunity_review", "issue": "missing"}]
+        else:
+            result["opportunity_review"] = {
+                "buy_case": _current_opportunity_text(review.get("buy_case")),
+                "sell_case": _current_opportunity_text(review.get("sell_case")),
+                "wait_condition": _current_opportunity_text(review.get("wait_condition")),
+            }
+            result["opportunity_review_warnings"] = _opportunity_warnings(result["opportunity_review"])
     if action in ("BUY", "SELL"):
         result["plan"] = {"thesis": _text(raw.get("thesis")),
                           "invalidation": _text(raw.get("invalidation")),
@@ -117,7 +157,7 @@ def validate_decision(raw, position, config):
     if action == "HOLD":
         # A new protective price is optional; it can only tighten in execution.
         result["protective_price"] = None if raw.get("protective_price") is None else _number(raw["protective_price"], 0.0001, 100000)
-        result["updated_expectation"] = _text(raw.get("updated_expectation"))
+        result["updated_expectation"] = _text(raw.get("updated_expectation", raw.get("reason")))
     return result
 
 
@@ -228,6 +268,129 @@ def forecast_benchmarks(experience_packet, horizon):
     return {"uniform_zero": uniform, "historical": historical}
 
 
+def location_playbook(current):
+    """Causal location hint for the LLM; it is not an executable signal."""
+    location = current.get("range_location_96")
+    regime = current.get("market_regime")
+    phase = current.get("market_phase")
+    base = {
+        "current_location": location,
+        "current_regime": regime,
+        "current_phase": phase,
+        "instruction": "Evaluate this exact location now. Do not describe only a future hypothetical setup.",
+    }
+    if location == "lower_edge":
+        return {**base, "primary_candidate": "range-edge BUY mean reversion",
+                "opposing_candidate": "SELL downside breakout continuation",
+                "wait_only_if": "No rejection/rebound evidence and downside continuation risk remains too strong after costs."}
+    if location == "upper_edge":
+        return {**base, "primary_candidate": "range-edge SELL mean reversion",
+                "opposing_candidate": "BUY upside breakout continuation",
+                "wait_only_if": "No rejection/fade evidence and upside continuation risk remains too strong after costs."}
+    if location == "lower_half":
+        return {**base, "primary_candidate": "prepare/evaluate BUY if lower-half stabilization is present",
+                "opposing_candidate": "SELL if lower-half weakness is becoming breakdown",
+                "wait_only_if": "Price is not close enough to the edge and neither stabilization nor breakdown is clear."}
+    if location == "upper_half":
+        return {**base, "primary_candidate": "prepare/evaluate SELL if upper-half rejection is present",
+                "opposing_candidate": "BUY if upper-half strength is becoming breakout",
+                "wait_only_if": "Price is not close enough to the edge and neither rejection nor breakout is clear."}
+    if location == "center":
+        return {**base, "primary_candidate": "center-chop WAIT unless breakout momentum is unusually clear",
+                "opposing_candidate": "BUY or SELL only with strong directional evidence after costs",
+                "wait_only_if": "Expected move is too small relative to spread, slippage and stop distance."}
+    return {**base, "primary_candidate": "classify transition before entering",
+            "opposing_candidate": "avoid false certainty in mixed/unknown location",
+            "wait_only_if": "Context is not specific enough for bounded risk."}
+
+
+def apply_evidence_probe(decision, packet, config):
+    """Research-only probe: convert timid WAIT into bounded experience."""
+    if not config.evidence_probe_trading or packet["position"] or decision["action"] != "WAIT":
+        return decision
+    probe = (packet.get("past_trader_experience", {})
+             .get("outcome_evidence", {})
+             .get("evidence_probe", {}))
+    side = probe.get("side")
+    if side not in ("BUY", "SELL"):
+        return decision
+    risk = min(8.0, config.max_risk_pips)
+    original = decision["action"]
+    result = {**decision, "model_action": original, "action": side,
+              "evidence_probe_override": probe,
+              "plan": {
+                  "thesis": f"Research probe from nearest matured memories: {probe.get('reason', '')}",
+                  "invalidation": "Probe is invalidated by the fixed stop or by evidence changing against the recalled edge.",
+                  "extension_condition": "Hold only while price moves in the probe direction without violating the risk plan.",
+                  "risk_pips": risk,
+              }}
+    return result
+
+
+def apply_experience_loss_guard(decision, packet):
+    """Avoid copying sides whose nearest matured memories are loss-dominant."""
+    if packet["position"] or decision["action"] not in ("BUY", "SELL"):
+        return decision
+    loss_avoidance = (packet.get("past_trader_experience", {})
+                      .get("outcome_evidence", {})
+                      .get("loss_avoidance", {}))
+    avoid = loss_avoidance.get("avoid_sides") or []
+    matching = [row for row in avoid if row.get("side") == decision["action"]]
+    if not matching:
+        return decision
+    guard = matching[0]
+    original = decision["action"]
+    review = decision.get("opportunity_review") or {
+        "buy_case": "not available",
+        "sell_case": "not available",
+        "wait_condition": "experience loss guard",
+    }
+    review["wait_condition"] = (
+        "similar matured memories are loss-dominant for this side: "
+        + "; ".join(guard.get("reasons") or ["loss-dominant memories"])
+    )[:600]
+    return {
+        **decision,
+        "model_action": original,
+        "action": "WAIT",
+        "experience_loss_guard": guard,
+        "opportunity_review": review,
+    }
+
+
+def apply_winning_playbook_gate(decision, packet, config):
+    """When enabled, only open trades backed by nearby winning memories."""
+    if (not config.winning_playbook_only or packet["position"]
+            or decision["action"] not in ("BUY", "SELL")):
+        return decision
+    gate = (packet.get("past_trader_experience", {})
+            .get("outcome_evidence", {})
+            .get("winning_entry_gate", {}))
+    allowed = gate.get("allowed_sides") or []
+    if any(row.get("side") == decision["action"] for row in allowed):
+        return decision
+    original = decision["action"]
+    review = decision.get("opportunity_review") or {
+        "buy_case": "not available",
+        "sell_case": "not available",
+        "wait_condition": "winning playbook gate",
+    }
+    review["wait_condition"] = (
+        "no nearby winning playbook permits this side; require proven similar wins before entry"
+    )
+    return {
+        **decision,
+        "model_action": original,
+        "action": "WAIT",
+        "winning_playbook_gate": {
+            "blocked_side": original,
+            "allowed_sides": allowed,
+            "policy": gate.get("policy"),
+        },
+        "opportunity_review": review,
+    }
+
+
 def forecast_score_summary(scored):
     def avg(values):
         return float(np.mean(values)) if values else None
@@ -321,9 +484,20 @@ The regime and phase labels are provisional descriptive classifications, not aut
 Before deciding, inspect forecast_feedback. Use newly_resolved and recent_bias_by_horizon to identify actual errors.
 Do not claim a prior prediction that is not in the record. At the first decision there is no prior self-forecast.
 Distinguish pending progress from a completed forecast. A broad range regime can still contain directional moves.
+Your first task is market-location reasoning, then action selection. The same indicator value means different things in different locations.
+If the broad read is upward, evaluate trend-continuation BUY, pullback BUY, exhausted-extension SELL/countertrade, and WAIT separately. Do not sell only because price is high; require rejection, failed continuation, or risk/reward asymmetry.
+If the broad read is downward, evaluate trend-continuation SELL, pullback SELL, exhausted-extension BUY/countertrade, and WAIT separately. Do not buy only because price is low; require rejection, failed continuation, or risk/reward asymmetry.
+If the read is range-bound, use range_location_96, range_position_96, dist_range_high_atr and dist_range_low_atr together. Evaluate lower-edge BUY, upper-edge SELL, failed-breakout reversal, center-chop WAIT, and breakout-follow separately. Range is a trading context, not a no-trade reason.
+If the read is transition or mixed, identify what evidence would confirm trend, range, or reversal before choosing BUY/SELL/WAIT.
+Every market_read must name the current playbook candidate and the alternative you rejected: trend-follow, pullback, range-edge mean reversion, failed breakout, breakout-follow, exhaustion countertrade, or no-trade.
 Use recent_completed_move_pips_by_bars and context_change to assess changes; do not simply repeat the prior narrative.
 Explain what evidence changed your expectation, or why retaining it is justified. Never mechanically chase recent errors.
 Use past market experience as evidence, not certainty. WAIT is valid; never force a trade to demonstrate learning.
+If past_trader_experience is supplied, inspect winning_playbooks and outcome_evidence first. Prefer repeating setups that already produced matured wins in a similar location. Use loss_warnings to avoid copying losing execution patterns. If outcome_evidence.evidence_probe.side is BUY or SELL, evaluate that side as the leading test candidate for the current bar. You may still choose WAIT, but reason and wait_condition must explicitly explain why the evidence_probe is rejected now. If evidence_probe.side is null because timing/stop losses dominate, do not force the same entry style just to "get experience".
+If outcome_evidence.loss_avoidance lists the side you want to trade, you need unusually strong fresh evidence to override it; otherwise choose WAIT. The simulator may also hard-convert such entries to WAIT to prevent repeating loss-dominant patterns.
+If outcome_evidence.winning_entry_gate is supplied, treat allowed_sides as the preferred trade whitelist. In winning-playbook-only runs, BUY/SELL without this support may be hard-converted to WAIT.
+If outcome_evidence.month_pattern_gate marks the current calendar month and side as loss-dominant, treat that as a seasonal risk warning. Do not assume the month alone causes losses, but require stronger current evidence before trading that side.
+When recalling executed_trade outcomes, separate direction quality from entry timing, stop distance and exit management. A stopped-out trade whose original_horizon_signed_direction_pips is positive may indicate a timing/stop problem, not a wrong directional thesis. In that case, look for a better entry/invalidation, not an automatic reverse trade.
 If completed trade self-reviews are supplied, consider their conditional lessons and uncertainty alongside current evidence. They are unverified hypotheses, not mandatory trading rules.
 A decision to WAIT is separate from a directional forecast: a market can be more likely to fall yet offer no worthwhile entry.
 Compare current historical frequencies and observed changes before estimating probabilities and signed expected_move_pips.
@@ -338,6 +512,10 @@ action, market_read, reason, difference_from_expectation, learning_update, forec
 The program attaches factual forecast review records automatically. Do not return forecast_review or copy its identifier. Interpret the supplied evidence in learning_update. At the first decision explain initial evidence and uncertainty.
 action: WAIT/BUY/SELL when flat, HOLD/EXIT when holding.
 market_read: your own concise read of the current market location and phase, in Japanese, <=600 characters. Do not merely repeat provided labels. Describe whether price is near a range edge, range center, breakout/rejection area, pullback, trend continuation or transition, and what would invalidate that read.
+If observed_context.range_location_96 conflicts with your read, explain why; otherwise use it as the location anchor.
+When flat, opportunity_review is also required: {buy_case:string, sell_case:string, wait_condition:string}. It must compare the best BUY and best SELL setup for this exact location before choosing WAIT/BUY/SELL. wait_condition must name the concrete missing evidence if action is WAIT.
+Use location_playbook to frame the comparison for the current bar. Do not answer with "if price approaches the lower/upper edge" when the current range_location_96 already says where price is.
+opportunity_review must not be a future hypothetical. Do not write phrases like "if price approaches/reaches", "近づいた場合" or "接近して"; judge the current bar.
 reason and difference_from_expectation: nonempty explicit explanations, each <=600 characters.
 learning_update: Japanese explanation <=600 characters. If forecast_feedback.required_review is not null, interpret that specific completed prediction and explain the direction of the error, the relevant observed market change, and how the new forecast changes or why it stays. Do not merely restate the figures. If no new result, explicitly say so and use current observations without inventing a completed review.
 forecast: {horizon_bars:4 or 8 or 16, up: probability, flat: probability, down: probability, expected_move_pips: signed number}.
@@ -351,7 +529,7 @@ Size, hard stop, drawdown and execution are controlled outside you. A WAIT also 
 ACTIVE_OPPORTUNITY_PROMPT = """Active opportunity evaluation mode.
 WAIT remains valid, but it is not the default safe answer. Opportunity cost matters.
 Before choosing WAIT, explicitly compare the best BUY and SELL thesis against spread, slippage, risk_pips, recent completed moves, historical frequencies, excursions, and invalidation.
-In range regimes, do not treat "range" as a reason to abstain by itself. Range edges can be tradable. Use range_position_96, dist_range_high_atr and dist_range_low_atr to distinguish upper edge, lower edge and dead-center chop.
+In range regimes, do not treat "range" as a reason to abstain by itself. Range edges can be tradable. Use range_location_96, range_position_96, dist_range_high_atr and dist_range_low_atr to distinguish upper edge, lower edge and dead-center chop.
 Near the lower range edge, evaluate BUY mean reversion unless downside break evidence is stronger. Near the upper range edge, evaluate SELL mean reversion unless upside break evidence is stronger.
 If one side has a plausible edge after costs and a clear invalidation within risk limits, choose BUY or SELL with a small risk_pips plan.
 If you still choose WAIT, reason must state the concrete missing condition that would have justified BUY or SELL, not just "range" or "uncertain".
@@ -379,7 +557,8 @@ def validate_self_review(raw):
     return {key: _text(raw.get(key)) for key in REFLECTION_FIELDS}
 
 
-def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Callable[[dict], dict] | None = None):
+def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Callable[[dict], dict] | None = None,
+           experience_memories: list[dict] | None = None):
     """Return explicit decision journal, completed trades, and forecast scoring.
 
     The callback receives only the packet as of that completed bar. No orders.
@@ -396,6 +575,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     data = data.iloc[:end + 1].copy()
     context = build_market_context(data)
     from fxai.research.post_exit_review import review_trade, summarize as summarize_post_exit
+    from fxai.research.trader_experience_bank import retrieve_experience
     from fxai.research.wait_review import review_wait, summarize as summarize_wait, learning_packet
     waits, wait_reviews = [], []
     reviewed_waits = set()
@@ -641,6 +821,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                                                  if current[k] is not None and old[k] is not None else None for k in NUMERIC}}
         packet = {"known_at": known_at, "context": current, "context_ready": bool(context.iloc[i]["context_ready"]),
                   "forecast_feedback": feedback, "context_change": context_change,
+                  "location_playbook": location_playbook(current),
+                  "past_trader_experience": retrieve_experience(experience_memories or [], current, known_at=known_at),
                   "fixed_forecast_horizon": config.forecast_horizon,
                   "current_mid": float(row["close_mid"]), "spread_pips": float((row["close_ask"]-row["close_bid"])/PIP),
                   "recent_bars": recent_bars, "position": position, "recent_thoughts": list(recent),
@@ -682,11 +864,16 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             decision = validate_decision(raw, pos, config)
             stage = "forecast_review_validation"
             decision.update(validate_forecast_review(raw, feedback))
+            decision = apply_experience_loss_guard(decision, packet)
+            decision = apply_winning_playbook_gate(decision, packet, config)
+            decision = apply_evidence_probe(decision, packet, config)
         except Exception as exc:
             # Only our own validation messages are safe to persist. Never log
             # HTTP exception details, model response text, headers or secrets.
             error = {"known_at": known_at, "event": "decision_error",
                      "error_type": type(exc).__name__, "stage": stage}
+            if stage == "model_request" and isinstance(exc, RuntimeError) and str(exc).startswith("LLM HTTP"):
+                error["error_message"] = str(exc)[:1200]
             if stage != "model_request" and isinstance(exc, ValueError):
                 error["validation_message"] = str(exc)
                 if isinstance(raw, dict):
@@ -706,6 +893,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         benchmarks = forecast_benchmarks(packet["market_experience"], decision["forecast"]["horizon_bars"])
         journal.append({"event": "decision", **decision, "forecast_feedback": feedback,
                         "context_change": context_change, "forecast_benchmarks": benchmarks,
+                        "location_playbook": packet["location_playbook"],
+                        "past_trader_experience": packet["past_trader_experience"],
                         **({"post_exit_learning": packet["post_exit_learning"]} if config.post_exit_learning else {}),
                         **({"wait_learning": packet["wait_learning"]} if config.wait_learning else {}),
                         **({"decision_timing": timing} if config.dynamic_timing else {}),
@@ -769,6 +958,11 @@ def smoke_decision(packet):
     return {"action": action, "market_read": "Synthetic market read only",
             "reason": "Synthetic smoke decision only",
             "learning_update": "Synthetic feedback acknowledgment only",
+            "opportunity_review": {
+                "buy_case": "Synthetic BUY case only",
+                "sell_case": "Synthetic SELL case only",
+                "wait_condition": "Synthetic WAIT condition only",
+            },
             "difference_from_expectation": "Test chronological review", "forecast": {
                 "horizon_bars": packet.get("fixed_forecast_horizon") or 4, "up": .33, "flat": .34, "down": .33, "expected_move_pips": 0},
             "thesis": "Synthetic test", "invalidation": "Synthetic test", "extension_condition": "Synthetic test",

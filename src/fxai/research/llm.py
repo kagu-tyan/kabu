@@ -22,6 +22,16 @@ class LLMConfig:
         api_key = os.environ.get("OPENAI_API_KEY") or os.environ.get("LLM_API_KEY")
         if not api_key:
             raise RuntimeError("Set OPENAI_API_KEY or LLM_API_KEY to enable LLM hypothesis generation.")
+        if api_key.strip() in {"自分のキー", "YOUR_API_KEY", "your_api_key", "sk-xxx"}:
+            raise RuntimeError(
+                "OPENAI_API_KEY is still a placeholder. Set your real OpenAI API key, not 自分のキー."
+            )
+        try:
+            api_key.encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise RuntimeError(
+                "OPENAI_API_KEY must be ASCII. Japanese placeholder text cannot be used as the key."
+            ) from exc
         return cls(
             api_key=api_key,
             model=os.environ.get("OPENAI_MODEL") or os.environ.get("LLM_MODEL") or "gpt-4o-mini",
@@ -35,6 +45,10 @@ class LLMJsonResult:
     payload: dict[str, Any]
     model: str
     usage: dict[str, Any]
+
+
+def _supports_custom_temperature(model: str) -> bool:
+    return not model.startswith(("gpt-5", "gpt-6", "o3", "o4"))
 
 
 def generate_json(system_prompt: str, user_prompt: str, config: LLMConfig | None = None) -> dict[str, Any]:
@@ -55,9 +69,9 @@ def generate_json_with_usage(
             {"role": "user", "content": user_prompt},
         ],
     }
-    if config.reasoning_effort is None:
+    if config.reasoning_effort is None and _supports_custom_temperature(config.model):
         body["temperature"] = 0.7
-    else:
+    elif config.reasoning_effort is not None:
         # Keep reasoning model requests free of sampling parameters.
         body["reasoning_effort"] = config.reasoning_effort
     if config.max_completion_tokens is not None:
@@ -71,7 +85,11 @@ def generate_json_with_usage(
         json=body,
         timeout=config.timeout_seconds,
     )
-    response.raise_for_status()
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        message = response.text[:1200].replace(config.api_key, "[redacted]")
+        raise RuntimeError(f"LLM HTTP {response.status_code}: {message}") from exc
     payload = response.json()
     content = payload["choices"][0]["message"]["content"]
     return LLMJsonResult(

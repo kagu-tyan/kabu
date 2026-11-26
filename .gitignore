@@ -7,11 +7,14 @@ __pycache__/
 data/raw/
 data/processed/
 models/
+/research/
 research/experiments/
 research/strategy_search/
 research/paper_trades/
+research/reports/
 research/autonomous_runs/
 research/final_evaluations/
 research/trader_replays/
 research/trader_replay_smoke/
+wait_audit.json
 

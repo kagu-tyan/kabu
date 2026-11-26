@@ -44,6 +44,14 @@ def build_market_context(candles: pd.DataFrame) -> pd.DataFrame:
     result["range_position_96"] = (c - range_low) / range_width
     result["dist_range_high_atr"] = (range_high - c) / atr
     result["dist_range_low_atr"] = (c - range_low) / atr
+    location = pd.Series("unknown", index=c.index)
+    pos = result["range_position_96"]
+    location.loc[pos.notna() & pos.le(0.20)] = "lower_edge"
+    location.loc[pos.gt(0.20) & pos.le(0.40)] = "lower_half"
+    location.loc[pos.gt(0.40) & pos.lt(0.60)] = "center"
+    location.loc[pos.ge(0.60) & pos.lt(0.80)] = "upper_half"
+    location.loc[pos.ge(0.80)] = "upper_edge"
+    result["range_location_96"] = location
     result["pullback_atr"] = (h.rolling(96).max()-c)/atr
     result["rebound_atr"] = (c-l.rolling(96).min())/atr
     direction = result["market_regime"]

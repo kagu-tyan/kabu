@@ -790,8 +790,8 @@ Use dow_high_sequence, dow_low_sequence, dow_trend and dow_break as basic Dow-th
 If the broad read is upward, evaluate trend-continuation BUY, pullback BUY, exhausted-extension SELL/countertrade, and WAIT separately. Do not sell only because price is high; require rejection, failed continuation, or risk/reward asymmetry.
 If the broad read is downward, evaluate trend-continuation SELL, pullback SELL, exhausted-extension BUY/countertrade, and WAIT separately. Do not buy only because price is low; require rejection, failed continuation, or risk/reward asymmetry.
 If the read is range-bound, use range_location_96, range_position_96, dist_range_high_atr and dist_range_low_atr together. Evaluate lower-edge BUY, upper-edge SELL, failed-breakout reversal, center-chop WAIT, and breakout-follow separately. Range is a trading context, not a no-trade reason.
-For range-edge entries, invalidation belongs beyond the relevant range boundary plus a small buffer: BUY risk should sit below range_low_96, SELL risk above range_high_96. If that structural stop is too wide for max_risk_pips, WAIT for a better entry instead of using an arbitrary tight stop inside the noise.
-For every BUY/SELL, choose entry only if the structural invalidation line fits inside the risk_pips you request. For BUY that usually means below the recent swing/range low; for SELL above the recent swing/range high. If the line is farther away than the risk budget, WAIT until price comes closer instead of placing a stop at a meaningless fixed distance.
+Range boundaries and swing levels are evidence, not mandatory stop locations. Choose your own protective stop based on the trade thesis, volatility, timing and account risk.
+損切り幅と利確のタイミングは自分で判断せよ。固定の15pipsや特定の構造線に縛られず、相場に適したrisk_pipsを許容範囲内で選べ。保有中は相場を再評価し、利益確定または損失限定が妥当ならEXITを選べ。
 If the read is transition or mixed, identify what evidence would confirm trend, range, or reversal before choosing BUY/SELL/WAIT.
 Every market_read must name the current playbook candidate and the alternative you rejected: trend-follow, pullback, range-edge mean reversion, failed breakout, breakout-follow, exhaustion countertrade, or no-trade.
 Use recent_completed_move_pips_by_bars and context_change to assess changes; do not simply repeat the prior narrative.
@@ -828,7 +828,7 @@ Probabilities sum to 1. Up means midpoint rises >=5 pips at horizon, down falls 
 For BUY/SELL also give thesis, invalidation, extension_condition (strings <=600 chars) and risk_pips within allowed bounds.
 For HOLD also give updated_expectation (string <=600 chars) and protective_price (null or absolute JPY stop price; tighten only).
 No invented probabilities from small samples; uncertainty is allowed. No promises of profitability.
-Size, hard stop, drawdown and execution are controlled outside you. A WAIT also produces a forecast."""
+You choose the initial protective stop distance and discretionary profit-taking or loss-cutting EXIT. The simulator executes your protective stop and enforces account drawdown, size and execution limits. A WAIT also produces a forecast."""
 
 
 ACTIVE_OPPORTUNITY_PROMPT = """Active opportunity evaluation mode.
@@ -837,7 +837,7 @@ The goal is not activity; the goal is to finish profitable. Enter when you can e
 Before choosing WAIT, explicitly compare the best BUY and SELL thesis against spread, slippage, risk_pips, recent completed moves, historical frequencies, excursions, and invalidation.
 In range regimes, do not treat "range" as a reason to abstain by itself. Range edges can be tradable. Use range_location_96, range_position_96, dist_range_high_atr and dist_range_low_atr to distinguish upper edge, lower edge and dead-center chop.
 Near the lower range edge, evaluate BUY mean reversion unless downside break evidence is stronger. Near the upper range edge, evaluate SELL mean reversion unless upside break evidence is stronger.
-If one side has a plausible edge after costs and a clear invalidation within risk limits, choose BUY or SELL with a small risk_pips plan.
+If one side has a plausible edge after costs, choose BUY or SELL with a market-appropriate protective risk plan within the supplied account risk limits; do not require an arbitrarily small stop.
 If you still choose WAIT, reason must state the concrete missing condition that would have justified BUY or SELL, not just "range" or "uncertain".
 Do not force trades, do not widen risk, and do not invent confidence. The goal is to test whether a controlled active trader can beat passive abstention."""
 

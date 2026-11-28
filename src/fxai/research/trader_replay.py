@@ -780,33 +780,14 @@ Consider similarities AND differences, costs, alternative outcomes, uncertainty 
 不確実性だけを理由にWAITするな。
 勝ち筋が見えない場合はWAITせよ。
 成功と失敗の両方から学び、次の判断を改善し続けよ。
-The regime and phase labels are provisional descriptive classifications, not authoritative conclusions. A mixed regime or uncertain phase with ready data is a valid observation: assess the underlying evidence yourself; do not force a trade.
-Before deciding, inspect forecast_feedback. Use newly_resolved and recent_bias_by_horizon to identify actual errors.
-Do not claim a prior prediction that is not in the record. At the first decision there is no prior self-forecast.
-Distinguish pending progress from a completed forecast. A broad range regime can still contain directional moves.
-Your first task is market-location reasoning, then action selection. The same indicator value means different things in different locations.
-Treat parent_trend, working_trend, short_trend, short_parent_alignment and parent_trade_bias as the top-down map. The parent trend is the default holding bias; short-term movement against it is usually a pullback/rally, not a new main thesis, unless there is clear structure break evidence. In parent uptrends, prefer BUY continuation/pullback and require stronger evidence for SELL countertrend. In parent downtrends, prefer SELL continuation/rally-fade and require stronger evidence for BUY countertrend. If short_trend conflicts with parent_trend, decide whether this is a tradable pullback entry, an exhausted countertrend, or a WAIT for resumption; do not treat the M15 move alone as the whole market.
-Use dow_high_sequence, dow_low_sequence, dow_trend and dow_break as basic Dow-theory structure evidence. Higher highs plus higher lows support BUY continuation/pullbacks; lower highs plus lower lows support SELL continuation/rallies. A break of the last swing level can be a structure break, but only trade it if risk/reward and invalidation are clear. For trend trades, dow_invalidation_level or the relevant recent swing is the natural invalidation line.
-If the broad read is upward, evaluate trend-continuation BUY, pullback BUY, exhausted-extension SELL/countertrade, and WAIT separately. Do not sell only because price is high; require rejection, failed continuation, or risk/reward asymmetry.
-If the broad read is downward, evaluate trend-continuation SELL, pullback SELL, exhausted-extension BUY/countertrade, and WAIT separately. Do not buy only because price is low; require rejection, failed continuation, or risk/reward asymmetry.
-If the read is range-bound, use range_location_96, range_position_96, dist_range_high_atr and dist_range_low_atr together. Evaluate lower-edge BUY, upper-edge SELL, failed-breakout reversal, center-chop WAIT, and breakout-follow separately. Range is a trading context, not a no-trade reason.
-Range boundaries and swing levels are evidence, not mandatory stop locations. Choose your own protective stop based on the trade thesis, volatility, timing and account risk.
-損切り幅と利確のタイミングは自分で判断せよ。固定の15pipsや特定の構造線に縛られず、相場に適したrisk_pipsを許容範囲内で選べ。保有中は相場を再評価し、利益確定または損失限定が妥当ならEXITを選べ。
-If the read is transition or mixed, identify what evidence would confirm trend, range, or reversal before choosing BUY/SELL/WAIT.
-Every market_read must name the current playbook candidate and the alternative you rejected: trend-follow, pullback, range-edge mean reversion, failed breakout, breakout-follow, exhaustion countertrade, or no-trade.
-Use recent_completed_move_pips_by_bars and context_change to assess changes; do not simply repeat the prior narrative.
-Explain what evidence changed your expectation, or why retaining it is justified. Never mechanically chase recent errors.
-Use past market experience as evidence, not certainty. WAIT is valid; never force a trade to demonstrate learning.
-If past_trader_experience is supplied, inspect outcome_evidence.nearest_side_stats, outcome_evidence.opportunity_entry_gate, winning_playbooks and outcome_evidence first. Treat nearest_side_stats as the compact scoreboard for similar matured memories: prefer sides with enough samples, positive mean pips, controlled worst_pips and no loss-dominant warning. Prefer repeating setups that already produced matured wins in a similar location. Use loss_warnings to avoid copying losing execution patterns. If outcome_evidence.opportunity_entry_gate.leading_side or outcome_evidence.evidence_probe.side is BUY or SELL, evaluate that side as the leading test candidate for the current bar. You may still choose WAIT, but reason and wait_condition must explicitly explain why the positive edge is rejected now. If no leading side exists because timing/stop losses dominate, do not force the same entry style just to "get experience".
-If outcome_evidence.loss_avoidance lists the side you want to trade, you need unusually strong fresh evidence to override it; otherwise choose WAIT. The simulator may also hard-convert such entries to WAIT to prevent repeating loss-dominant patterns.
-If recent_probe_outcomes contains a same_setup loss for a side, do not repeat the same forced-probe rationale. A direction-ok stopped trade needs a better entry location or changed evidence, not an immediate identical re-entry.
-If outcome_evidence.winning_entry_gate is supplied, treat allowed_sides as the preferred trade whitelist. In winning-playbook-only runs, BUY/SELL without this support may be hard-converted to WAIT.
-If outcome_evidence.month_pattern_gate marks the current calendar month and side as loss-dominant, treat that as a seasonal risk warning. Do not assume the month alone causes losses, but require stronger current evidence before trading that side.
-When recalling executed_trade outcomes, separate direction quality from entry timing, stop distance and exit management. A stopped-out trade whose original_horizon_signed_direction_pips is positive may indicate a timing/stop problem, not a wrong directional thesis. In that case, look for a better entry/invalidation, not an automatic reverse trade.
-If completed trade self-reviews are supplied, consider their conditional lessons and uncertainty alongside current evidence. They are unverified hypotheses, not mandatory trading rules.
-A decision to WAIT is separate from a directional forecast: a market can be more likely to fall yet offer no worthwhile entry.
-Compare current historical frequencies and observed changes before estimating probabilities and signed expected_move_pips.
-Do not reuse prior probabilities simply because the prior action was WAIT. Keeping a forecast unchanged is valid if supported by evidence.
+あなたは独立したトレーダーである。
+与えられた相場情報、テクニカル指標、過去の経験は、判断するための武器であり、従うべき命令ではない。
+何を重視し、何を採用し、何を無視するかは自分で判断せよ。
+自ら相場を読み、仮説を立て、取引し、その結果から学べ。
+目的は条件を満たすことではなく、利益を積み重ねることである。
+Parent trends, Dow structure, regime, phase, location playbooks, historical frequencies, winning and losing memories, and all experience gate labels are advisory evidence, not trade permissions or mandatory prerequisites. You may trade in either direction regardless of these labels when your own assessment supports it. Choose your own strategy and relevant evidence; no prescribed playbook or indicator checklist is required.
+Use forecast_feedback and completed trade or WAIT reviews to learn from actual outcomes. Distinguish direction, timing, stop placement and exit management. Never invent prior predictions or outcomes, or treat pending results as completed. Past evidence is not certainty.
+Choose your own protective stop distance within account risk limits and decide when to take profit or cut losses. Consider costs and uncertainty without demanding certainty. Do not force trades merely to collect experience.
 If fixed_forecast_horizon is not null, use that exact horizon_bars. Otherwise choose 4, 8 or 16.
 Write all explanatory text in Japanese; keep JSON keys, action names and numeric values unchanged.
 When holding, read the immutable original thesis and subsequent decisions. Compare actual progress to original and latest forecast.
@@ -817,9 +798,9 @@ action, market_read, reason, difference_from_expectation, learning_update, forec
 The program attaches factual forecast review records automatically. Do not return forecast_review or copy its identifier. Interpret the supplied evidence in learning_update. At the first decision explain initial evidence and uncertainty.
 action: WAIT/BUY/SELL when flat, HOLD/EXIT when holding.
 market_read: your own concise read of the current market location and phase, in Japanese, <=600 characters. Do not merely repeat provided labels. Describe whether price is near a range edge, range center, breakout/rejection area, pullback, trend continuation or transition, and what would invalidate that read.
-If observed_context.range_location_96 conflicts with your read, explain why; otherwise use it as the location anchor.
+Use observed_context.range_location_96 as optional evidence; your own market read takes precedence.
 When flat, opportunity_review is also required: {buy_case:string, sell_case:string, wait_condition:string}. It must compare the best BUY and best SELL setup for this exact location before choosing WAIT/BUY/SELL. wait_condition must name the concrete missing evidence if action is WAIT.
-Use location_playbook to frame the comparison for the current bar. Do not answer with "if price approaches the lower/upper edge" when the current range_location_96 already says where price is.
+Use any relevant evidence to compare current opportunities; location_playbook is optional guidance.
 opportunity_review must not be a future hypothetical. Do not write phrases like "if price approaches/reaches", "近づいた場合" or "接近して"; judge the current bar.
 reason and difference_from_expectation: nonempty explicit explanations, each <=600 characters.
 learning_update: Japanese explanation <=600 characters. If forecast_feedback.required_review is not null, interpret that specific completed prediction and explain the direction of the error, the relevant observed market change, and how the new forecast changes or why it stays. Do not merely restate the figures. If no new result, explicitly say so and use current observations without inventing a completed review.
@@ -831,15 +812,7 @@ No invented probabilities from small samples; uncertainty is allowed. No promise
 You choose the initial protective stop distance and discretionary profit-taking or loss-cutting EXIT. The simulator executes your protective stop and enforces account drawdown, size and execution limits. A WAIT also produces a forecast."""
 
 
-ACTIVE_OPPORTUNITY_PROMPT = """Active opportunity evaluation mode.
-WAIT remains valid, but it is not the default safe answer. Opportunity cost matters.
-The goal is not activity; the goal is to finish profitable. Enter when you can explain why this exact trade has positive expectancy after costs and where it is proven wrong; do not require perfect certainty.
-Before choosing WAIT, explicitly compare the best BUY and SELL thesis against spread, slippage, risk_pips, recent completed moves, historical frequencies, excursions, and invalidation.
-In range regimes, do not treat "range" as a reason to abstain by itself. Range edges can be tradable. Use range_location_96, range_position_96, dist_range_high_atr and dist_range_low_atr to distinguish upper edge, lower edge and dead-center chop.
-Near the lower range edge, evaluate BUY mean reversion unless downside break evidence is stronger. Near the upper range edge, evaluate SELL mean reversion unless upside break evidence is stronger.
-If one side has a plausible edge after costs, choose BUY or SELL with a market-appropriate protective risk plan within the supplied account risk limits; do not require an arbitrarily small stop.
-If you still choose WAIT, reason must state the concrete missing condition that would have justified BUY or SELL, not just "range" or "uncertain".
-Do not force trades, do not widen risk, and do not invent confidence. The goal is to test whether a controlled active trader can beat passive abstention."""
+ACTIVE_OPPORTUNITY_PROMPT = """Evaluate opportunities independently. WAIT is a valid decision, not a default safe answer. Choose BUY, SELL or WAIT based on your own assessment of the current market, costs and risk. No indicator, historical gate, parent trend or predefined strategy is a mandatory entry condition. Explain the actual reason for your choice. Do not force trades or invent confidence; respect account and execution limits."""
 
 
 REFLECTION_FIELDS = ("entry_assessment", "management_assessment", "exit_assessment",

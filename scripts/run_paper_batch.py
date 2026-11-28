@@ -90,12 +90,15 @@ def _run_one(job: dict, args: argparse.Namespace, env: dict[str, str], data_role
         "--max-api-calls", str(args.max_api_calls),
         "--max-reflection-calls", str(args.max_reflection_calls),
         "--units", str(args.units),
+        "--max-risk-pips", str(args.max_risk_pips),
         "--model", args.model,
         "--no-card",
         "--no-readiness",
     ]
-    if args.no_winning_only:
-        command.append("--no-winning-only")
+    if args.winning_only and not args.no_winning_only:
+        command.append("--winning-only")
+    if args.evidence_probe and not args.no_evidence_probe:
+        command.append("--evidence-probe")
     process = subprocess.Popen(
         command,
         cwd=ROOT,
@@ -160,6 +163,7 @@ def main() -> int:
     parser.add_argument("--bars", type=int, default=48)
     parser.add_argument("--max-api-calls", type=int, default=8)
     parser.add_argument("--max-reflection-calls", type=int, default=0)
+    parser.add_argument("--max-risk-pips", type=float, default=8.0)
     parser.add_argument("--start-index", type=int, default=None,
                         help="Optional manual start. If omitted, windows are spread across the partition.")
     parser.add_argument("--step", type=int, default=None,
@@ -172,8 +176,14 @@ def main() -> int:
                         help="Optional random seed for reproducible --sample-mode random batches.")
     parser.add_argument("--units", type=int, default=10000)
     parser.add_argument("--model", default="gpt-6-luna")
+    parser.add_argument("--winning-only", action="store_true",
+                        help="Only allow entries backed by nearby winning memories.")
     parser.add_argument("--no-winning-only", action="store_true",
-                        help="Allow entries without nearby winning memories.")
+                        help="Deprecated no-op; entries are unrestricted by default.")
+    parser.add_argument("--evidence-probe", action="store_true",
+                        help="Allow research-only conversion of model WAIT decisions into evidence-probe trades.")
+    parser.add_argument("--no-evidence-probe", action="store_true",
+                        help="Deprecated no-op; evidence probes are disabled by default.")
     parser.add_argument("--split-manifest", type=Path,
                         default=ROOT / "data" / "processed" / "AUDJPY" / "research_partitions" / "manifest.json")
     args = parser.parse_args()
@@ -212,6 +222,9 @@ def main() -> int:
             "model": args.model,
             "bars": args.bars,
             "max_api_calls": args.max_api_calls,
+            "max_risk_pips": args.max_risk_pips,
+            "evidence_probe": args.evidence_probe and not args.no_evidence_probe,
+            "winning_only": args.winning_only and not args.no_winning_only,
             "spread": args.start_index is None,
             "offset_bars": args.offset_bars,
             "sample_mode": args.sample_mode,

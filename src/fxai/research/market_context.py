@@ -7,6 +7,69 @@ import pandas as pd
 from fxai.research.market_regime import classify_market_regime
 
 
+PIP_SIZE = 0.01
+
+
+def _dow_structure(close: pd.Series, high: pd.Series, low: pd.Series,
+                   *, left: int = 3, right: int = 3) -> pd.DataFrame:
+    window = left + right + 1
+    pivot_high = high.shift(right).eq(high.rolling(window, min_periods=window).max())
+    pivot_low = low.shift(right).eq(low.rolling(window, min_periods=window).min())
+    pivot_high_price = high.shift(right).where(pivot_high)
+    pivot_low_price = low.shift(right).where(pivot_low)
+    last_high = []
+    prev_high = []
+    last_low = []
+    prev_low = []
+    current_high = previous_high = np.nan
+    current_low = previous_low = np.nan
+    for high_value, low_value in zip(pivot_high_price, pivot_low_price):
+        if np.isfinite(high_value):
+            previous_high = current_high
+            current_high = float(high_value)
+        if np.isfinite(low_value):
+            previous_low = current_low
+            current_low = float(low_value)
+        last_high.append(current_high)
+        prev_high.append(previous_high)
+        last_low.append(current_low)
+        prev_low.append(previous_low)
+    result = pd.DataFrame(index=close.index)
+    result["dow_last_swing_high"] = last_high
+    result["dow_prev_swing_high"] = prev_high
+    result["dow_last_swing_low"] = last_low
+    result["dow_prev_swing_low"] = prev_low
+    high_delta = result["dow_last_swing_high"] - result["dow_prev_swing_high"]
+    low_delta = result["dow_last_swing_low"] - result["dow_prev_swing_low"]
+    threshold = PIP_SIZE
+    high_sequence = pd.Series("unknown", index=close.index)
+    high_sequence.loc[high_delta.gt(threshold)] = "higher_high"
+    high_sequence.loc[high_delta.lt(-threshold)] = "lower_high"
+    high_sequence.loc[high_delta.abs().le(threshold)] = "equal_high"
+    low_sequence = pd.Series("unknown", index=close.index)
+    low_sequence.loc[low_delta.gt(threshold)] = "higher_low"
+    low_sequence.loc[low_delta.lt(-threshold)] = "lower_low"
+    low_sequence.loc[low_delta.abs().le(threshold)] = "equal_low"
+    result["dow_high_sequence"] = high_sequence
+    result["dow_low_sequence"] = low_sequence
+    trend = pd.Series("unknown", index=close.index)
+    trend.loc[high_sequence.eq("higher_high") & low_sequence.eq("higher_low")] = "up_structure"
+    trend.loc[high_sequence.eq("lower_high") & low_sequence.eq("lower_low")] = "down_structure"
+    trend.loc[high_sequence.eq("higher_high") & low_sequence.eq("lower_low")] = "expanding_structure"
+    trend.loc[high_sequence.eq("lower_high") & low_sequence.eq("higher_low")] = "compressing_structure"
+    result["dow_trend"] = trend
+    break_state = pd.Series("none", index=close.index)
+    break_state.loc[close.gt(result["dow_last_swing_high"])] = "bullish_break"
+    break_state.loc[close.lt(result["dow_last_swing_low"])] = "bearish_break"
+    result["dow_break"] = break_state
+    invalidation = pd.Series(np.nan, index=close.index)
+    invalidation.loc[trend.eq("up_structure")] = result.loc[trend.eq("up_structure"), "dow_last_swing_low"]
+    invalidation.loc[trend.eq("down_structure")] = result.loc[trend.eq("down_structure"), "dow_last_swing_high"]
+    result["dow_invalidation_level"] = invalidation
+    result["dist_dow_invalidation_pips"] = (close - invalidation).abs() / PIP_SIZE
+    return result
+
+
 def build_market_context(candles: pd.DataFrame) -> pd.DataFrame:
     data = candles.copy()
     data["timestamp"] = pd.to_datetime(data["timestamp"], utc=True)
@@ -36,11 +99,21 @@ def build_market_context(candles: pd.DataFrame) -> pd.DataFrame:
     result["macd_hist_change"] = result["macd_hist_atr"].diff(4)
     prior_high = h.shift(1).rolling(16).max()
     prior_low = l.shift(1).rolling(16).min()
+    result["swing_high_16"] = prior_high
+    result["swing_low_16"] = prior_low
+    result["dist_swing_high_pips"] = (prior_high - c) / PIP_SIZE
+    result["dist_swing_low_pips"] = (c - prior_low) / PIP_SIZE
     result["break_high"] = c.gt(prior_high)
     result["break_low"] = c.lt(prior_low)
+    result = pd.concat([result, _dow_structure(c, h, l)], axis=1)
     range_high = h.shift(1).rolling(96).max()
     range_low = l.shift(1).rolling(96).min()
     range_width = (range_high - range_low).replace(0, np.nan)
+    result["atr_pips"] = atr / PIP_SIZE
+    result["range_high_96"] = range_high
+    result["range_low_96"] = range_low
+    result["dist_range_high_pips"] = (range_high - c) / PIP_SIZE
+    result["dist_range_low_pips"] = (c - range_low) / PIP_SIZE
     result["range_position_96"] = (c - range_low) / range_width
     result["dist_range_high_atr"] = (range_high - c) / atr
     result["dist_range_low_atr"] = (c - range_low) / atr

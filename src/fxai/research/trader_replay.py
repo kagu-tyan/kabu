@@ -21,6 +21,17 @@ PIP = 0.01
 STEP = pd.Timedelta(minutes=15)
 HORIZONS = (4, 8, 16)
 KEYS = ("market_regime", "market_phase", "regime_volatility", "range_location_96")
+EXTRA_CONTEXT_KEYS = ("short_trend", "working_trend", "parent_trend",
+                      "short_parent_alignment", "parent_trade_bias",
+                      "dow_high_sequence", "dow_low_sequence",
+                      "dow_trend", "dow_break")
+EXTRA_NUMERIC_CONTEXT = ("atr_pips", "range_high_96", "range_low_96",
+                         "dist_range_high_pips", "dist_range_low_pips",
+                         "swing_high_16", "swing_low_16",
+                         "dist_swing_high_pips", "dist_swing_low_pips",
+                         "dow_last_swing_high", "dow_prev_swing_high",
+                         "dow_last_swing_low", "dow_prev_swing_low",
+                         "dow_invalidation_level", "dist_dow_invalidation_pips")
 NUMERIC = ("momentum_4", "momentum_16", "momentum_change_4", "body_balance",
            "upper_wick_ratio", "lower_wick_ratio", "rsi_change", "macd_hist_change",
            "pullback_atr", "rebound_atr", "regime_volatility_ratio",
@@ -49,15 +60,21 @@ class ReplayConfig:
     post_exit_learning: bool = False
     wait_learning: bool = False
     dynamic_timing: bool = False
+    experience_loss_guard: bool = False
     evidence_probe_trading: bool = False
     winning_playbook_only: bool = False
+    parent_context_guard: bool = False
     terminal_decision: bool = False
 
     def validate(self):
         if type(self.terminal_decision) is not bool:
             raise ValueError("Invalid terminal decision flag")
+        if type(self.parent_context_guard) is not bool:
+            raise ValueError("Invalid parent context guard flag")
         if type(self.winning_playbook_only) is not bool:
             raise ValueError("Invalid winning playbook only flag")
+        if type(self.experience_loss_guard) is not bool:
+            raise ValueError("Invalid experience loss guard flag")
         if type(self.evidence_probe_trading) is not bool:
             raise ValueError("Invalid evidence probe trading flag")
         if type(self.dynamic_timing) is not bool:
@@ -185,8 +202,14 @@ def prepare_candles(candles):
 
 
 def _context(row):
-    return {**{k: str(row[k]) for k in KEYS},
-            **{k: round(float(row[k]), 5) if math.isfinite(float(row[k])) else None for k in NUMERIC}}
+    categories = {k: str(row[k]) for k in KEYS}
+    categories.update({k: str(row[k]) for k in EXTRA_CONTEXT_KEYS if k in row})
+    numeric = {k: round(float(row[k]), 5) if math.isfinite(float(row[k])) else None for k in NUMERIC}
+    numeric.update({
+        k: round(float(row[k]), 5) if k in row and math.isfinite(float(row[k])) else None
+        for k in EXTRA_NUMERIC_CONTEXT
+    })
+    return {**categories, **numeric}
 
 
 class Experience:
@@ -311,23 +334,266 @@ def apply_evidence_probe(decision, packet, config):
     """Research-only probe: convert timid WAIT into bounded experience."""
     if not config.evidence_probe_trading or packet["position"] or decision["action"] != "WAIT":
         return decision
-    probe = (packet.get("past_trader_experience", {})
-             .get("outcome_evidence", {})
-             .get("evidence_probe", {}))
-    side = probe.get("side")
+    evidence = (packet.get("past_trader_experience", {})
+                .get("outcome_evidence", {}))
+    opportunity = (evidence.get("opportunity_entry_gate", {}) or {}).get("leading_side")
+    probe = evidence.get("evidence_probe", {}) or {}
+    side = (opportunity or {}).get("side") or probe.get("side")
     if side not in ("BUY", "SELL"):
         return decision
-    risk = min(8.0, config.max_risk_pips)
+    context_reason = _entry_context_guard_reason(side, packet.get("context") or {}, automatic=True)
+    if context_reason:
+        review = decision.get("opportunity_review") or {
+            "buy_case": "not available",
+            "sell_case": "not available",
+            "wait_condition": "entry context guard",
+        }
+        review["wait_condition"] = context_reason[:600]
+        return {
+            **decision,
+            "opportunity_probe_guard": {
+                "blocked_side": side,
+                "reason": context_reason,
+                "policy": "automatic probes must align with parent and Dow context",
+            },
+            "opportunity_review": review,
+        }
+    guard = _experience_probe_reentry_guard(side, packet)
+    if guard:
+        review = decision.get("opportunity_review") or {
+            "buy_case": "not available",
+            "sell_case": "not available",
+            "wait_condition": "experience probe reentry guard",
+        }
+        review["wait_condition"] = guard["reason"][:600]
+        return {
+            **decision,
+            "opportunity_probe_guard": guard,
+            "opportunity_review": review,
+        }
+    risk, risk_guard = _evidence_probe_risk_pips(side, packet, config)
+    if risk_guard:
+        review = decision.get("opportunity_review") or {
+            "buy_case": "not available",
+            "sell_case": "not available",
+            "wait_condition": "range structural stop guard",
+        }
+        review["wait_condition"] = risk_guard["reason"][:600]
+        return {
+            **decision,
+            "opportunity_probe_guard": risk_guard,
+            "opportunity_review": review,
+        }
     original = decision["action"]
+    reason = (opportunity or {}).get("reason") or probe.get("reason", "")
     result = {**decision, "model_action": original, "action": side,
               "evidence_probe_override": probe,
+              "opportunity_entry_gate": opportunity,
               "plan": {
-                  "thesis": f"Research probe from nearest matured memories: {probe.get('reason', '')}",
+                  "thesis": f"Research probe from nearest matured memories: {reason}",
                   "invalidation": "Probe is invalidated by the fixed stop or by evidence changing against the recalled edge.",
                   "extension_condition": "Hold only while price moves in the probe direction without violating the risk plan.",
                   "risk_pips": risk,
               }}
     return result
+
+
+def _evidence_probe_risk_pips(side: str, packet: dict, config) -> tuple[float, dict | None]:
+    context = packet.get("context") or {}
+    minimum = max(1.0, config.slippage_pips + 0.1)
+    risk_budget = config.max_risk_pips
+    current_mid = packet.get("current_mid")
+    spread = packet.get("spread_pips") or 0.0
+    buffer = max(1.5, float(spread) + 2 * config.slippage_pips)
+    if context.get("parent_trade_bias") == "range_tactics":
+        boundary = context.get("range_low_96") if side == "BUY" else context.get("range_high_96")
+        boundary_name = "range boundary"
+    elif ((side == "BUY" and context.get("dow_trend") == "up_structure")
+          or (side == "SELL" and context.get("dow_trend") == "down_structure")):
+        boundary = context.get("dow_invalidation_level")
+        boundary_name = "Dow invalidation"
+    else:
+        boundary = context.get("swing_low_16") if side == "BUY" else context.get("swing_high_16")
+        boundary_name = "recent swing"
+    if not (isinstance(current_mid, (int, float)) and isinstance(boundary, (int, float))
+            and math.isfinite(current_mid) and math.isfinite(boundary)):
+        return max(minimum, min(8.0, risk_budget)), None
+    if (side == "BUY" and float(boundary) >= float(current_mid)) or (
+            side == "SELL" and float(boundary) <= float(current_mid)):
+        return min(8.0, risk_budget), {
+            "blocked_side": side,
+            "reason": (
+                f"current price has already crossed the {boundary_name} invalidation line; "
+                "wait for a new structure instead of probing with a meaningless tight stop"
+            ),
+            "risk_budget_pips": risk_budget,
+            "policy": "automatic probes require an unbroken structural invalidation line",
+        }
+    if side == "BUY":
+        structural = (float(current_mid) - min(float(current_mid), float(boundary))) / PIP + buffer
+    else:
+        structural = (max(float(current_mid), float(boundary)) - float(current_mid)) / PIP + buffer
+    risk = max(minimum, round(structural, 4))
+    if risk > risk_budget:
+        return min(8.0, risk_budget), {
+            "blocked_side": side,
+            "reason": (
+                f"structural stop beyond the {boundary_name} would need {risk:.1f}p, "
+                f"above max_risk_pips {risk_budget:.1f}p; wait until price is closer to invalidation"
+            ),
+            "required_risk_pips": risk,
+            "risk_budget_pips": risk_budget,
+            "policy": "automatic probes must be close enough for the structural invalidation line",
+        }
+    return risk, None
+
+
+def _entry_context_guard_reason(side: str, context: dict, *, automatic: bool) -> str | None:
+    bias = context.get("parent_trade_bias")
+    location = context.get("range_location_96")
+    dow_trend = context.get("dow_trend")
+    if bias == "mixed_parent_wait_for_clarity":
+        if automatic:
+            return "parent trend is mixed; do not auto-probe without clearer higher-timeframe bias"
+        if not ((side == "BUY" and dow_trend == "up_structure")
+                or (side == "SELL" and dow_trend == "down_structure")):
+            return "parent trend is mixed and Dow structure does not clearly support this side"
+    if bias == "range_tactics":
+        edge_side = (side == "BUY" and location == "lower_edge") or (side == "SELL" and location == "upper_edge")
+        if not edge_side:
+            return "parent range entries must wait for the matching range edge, not the middle of the range"
+    if bias in ("prefer_buy", "buy_pullback_or_wait", "buy_bias_wait_for_resume") and side == "SELL":
+        return "parent up-bias blocks this SELL unless structure has clearly broken"
+    if bias in ("prefer_sell", "sell_rally_or_wait", "sell_bias_wait_for_resume") and side == "BUY":
+        return "parent down-bias blocks this BUY unless structure has clearly broken"
+    return None
+
+
+def _probe_setup_signature(context: dict | None) -> dict:
+    """Coarse setup identity for preventing repeated forced probes."""
+    context = context or {}
+    signature = {key: context.get(key) for key in KEYS}
+    for key, step in (("range_position_96", 0.15),
+                      ("dist_range_high_atr", 0.5),
+                      ("dist_range_low_atr", 0.5)):
+        value = context.get(key)
+        signature[key] = round(float(value) / step) if isinstance(value, (int, float)) and math.isfinite(value) else None
+    for key in ("momentum_4", "momentum_16"):
+        value = context.get(key)
+        if isinstance(value, (int, float)) and math.isfinite(value):
+            signature[key + "_sign"] = 1 if value > 0 else -1 if value < 0 else 0
+        else:
+            signature[key + "_sign"] = None
+    return signature
+
+
+def _location_family(location: str | None) -> str | None:
+    if location in ("upper_edge", "upper_half"):
+        return "upper_zone"
+    if location in ("lower_edge", "lower_half"):
+        return "lower_zone"
+    if location == "center":
+        return "center"
+    return location
+
+
+def _same_probe_setup(previous: dict | None, current: dict | None) -> bool:
+    previous = previous or {}
+    current = current or {}
+    if _location_family(previous.get("range_location_96")) != _location_family(current.get("range_location_96")):
+        return False
+    regime_match = previous.get("market_regime") == current.get("market_regime")
+    phase_match = previous.get("market_phase") == current.get("market_phase")
+    if not (regime_match or phase_match):
+        return False
+    prev_pos = previous.get("range_position_96")
+    curr_pos = current.get("range_position_96")
+    if isinstance(prev_pos, (int, float)) and isinstance(curr_pos, (int, float)):
+        return abs(float(prev_pos) - float(curr_pos)) <= 0.25
+    return True
+
+
+def _experience_probe_reentry_guard(side: str, packet: dict) -> dict | None:
+    same_side_history = [
+        row for row in packet.get("recent_probe_outcomes", [])
+        if row.get("side") == side
+    ]
+    same_side = [
+        row for row in packet.get("recent_probe_outcomes", [])
+        if row.get("side") == side and row.get("same_setup")
+    ]
+    same_side_losses = [
+        row for row in same_side_history
+        if isinstance(row.get("realized_pips"), (int, float)) and math.isfinite(row["realized_pips"])
+        and row["realized_pips"] <= 0
+    ]
+    if not same_side and len(same_side_losses) < 2:
+        return None
+    latest = same_side[0] if same_side else same_side_losses[0]
+    latest_pips = latest.get("realized_pips")
+    if isinstance(latest_pips, (int, float)) and math.isfinite(latest_pips) and latest_pips <= 0:
+        direction_pips = latest.get("original_horizon_signed_direction_pips")
+        if isinstance(direction_pips, (int, float)) and math.isfinite(direction_pips) and direction_pips > 0:
+            reason = (
+                f"same setup {side} probe just lost despite direction later being favorable; "
+                "require a better entry location or wider evidence, not the same forced re-entry"
+            )
+        elif not same_side and len(same_side_losses) >= 2:
+            reason = (
+                f"{side} forced probes already lost twice in this replay window; "
+                "require fresh model-side evidence instead of another automatic entry"
+            )
+        else:
+            reason = (
+                f"same setup {side} probe just lost; require fresh evidence before repeating the forced entry"
+            )
+        return {
+            "blocked_side": side,
+            "reason": reason,
+            "last_exit_reason": latest.get("exit_reason"),
+            "last_realized_pips": latest_pips,
+            "last_entry_index": latest.get("entry_index"),
+            "policy": "do not repeat the same failed forced-probe setup",
+        }
+    if len(same_side) >= 2:
+        return {
+            "blocked_side": side,
+            "reason": f"same setup {side} forced probe already ran twice in this replay window; wait for a new setup",
+            "probe_count": len(same_side),
+            "policy": "limit repeated forced probes from the same evidence",
+        }
+    return None
+
+
+def _recent_probe_outcomes(trades: list[dict], current: dict, post_exit_reviews: list[dict]) -> list[dict]:
+    diagnostics = {
+        row.get("entry_index"): row for row in post_exit_reviews
+        if isinstance(row, dict) and row.get("status") == "completed"
+    }
+    rows = []
+    for trade in reversed(trades[-12:]):
+        decision = trade.get("original_decision") or {}
+        if decision.get("model_action") != "WAIT":
+            continue
+        if not (decision.get("evidence_probe_override") or decision.get("opportunity_entry_gate")):
+            continue
+        side = "BUY" if trade.get("side") == 1 else "SELL" if trade.get("side") == -1 else None
+        if side not in ("BUY", "SELL"):
+            continue
+        diagnostic = diagnostics.get(trade.get("entry_index"), {})
+        realized = (trade.get("reflection") or {}).get("realized_pips")
+        rows.append({
+            "side": side,
+            "same_setup": _same_probe_setup(decision.get("observed_context"), current),
+            "origin_index": decision.get("origin_index"),
+            "entry_index": trade.get("entry_index"),
+            "exit_index": trade.get("exit_index"),
+            "exit_reason": trade.get("exit_reason"),
+            "realized_pips": realized,
+            "pnl_yen": trade.get("pnl_yen"),
+            "original_horizon_signed_direction_pips": diagnostic.get("original_horizon_signed_direction_pips"),
+        })
+    return rows
 
 
 def apply_experience_loss_guard(decision, packet):
@@ -389,6 +655,31 @@ def apply_winning_playbook_gate(decision, packet, config):
             "blocked_side": original,
             "allowed_sides": allowed,
             "policy": gate.get("policy"),
+        },
+        "opportunity_review": review,
+    }
+
+
+def apply_parent_context_guard(decision, packet):
+    if packet["position"] or decision["action"] not in ("BUY", "SELL"):
+        return decision
+    reason = _entry_context_guard_reason(decision["action"], packet.get("context") or {}, automatic=False)
+    if not reason:
+        return decision
+    review = decision.get("opportunity_review") or {
+        "buy_case": "not available",
+        "sell_case": "not available",
+        "wait_condition": "parent context guard",
+    }
+    review["wait_condition"] = reason[:600]
+    return {
+        **decision,
+        "model_action": decision["action"],
+        "action": "WAIT",
+        "parent_context_guard": {
+            "blocked_side": decision["action"],
+            "reason": reason,
+            "policy": "entries must align with parent trend, range edge and Dow structure",
         },
         "opportunity_review": review,
     }
@@ -483,21 +774,27 @@ SYSTEM_PROMPT = """You are an experimental AUD/JPY trader in a historical simula
 Observe, forecast, and manage an entire trade, including revision and exit. Never assume similar markets are identical.
 The observation is at the close of a completed M15 bar. All memory is past evidence, not a causal law.
 Consider similarities AND differences, costs, alternative outcomes, uncertainty and whether to abstain.
+Your operating objective is to win on net, not to trade often or collect examples. Treat "必ず勝て" as discipline, not as a demand for certainty: take calculated trades when market structure, invalidation, risk/reward, costs and learned experience give a credible positive-expectancy path. Do not wait for perfect certainty. If the path to profit is not explainable, WAIT is the winning action.
 The regime and phase labels are provisional descriptive classifications, not authoritative conclusions. A mixed regime or uncertain phase with ready data is a valid observation: assess the underlying evidence yourself; do not force a trade.
 Before deciding, inspect forecast_feedback. Use newly_resolved and recent_bias_by_horizon to identify actual errors.
 Do not claim a prior prediction that is not in the record. At the first decision there is no prior self-forecast.
 Distinguish pending progress from a completed forecast. A broad range regime can still contain directional moves.
 Your first task is market-location reasoning, then action selection. The same indicator value means different things in different locations.
+Treat parent_trend, working_trend, short_trend, short_parent_alignment and parent_trade_bias as the top-down map. The parent trend is the default holding bias; short-term movement against it is usually a pullback/rally, not a new main thesis, unless there is clear structure break evidence. In parent uptrends, prefer BUY continuation/pullback and require stronger evidence for SELL countertrend. In parent downtrends, prefer SELL continuation/rally-fade and require stronger evidence for BUY countertrend. If short_trend conflicts with parent_trend, decide whether this is a tradable pullback entry, an exhausted countertrend, or a WAIT for resumption; do not treat the M15 move alone as the whole market.
+Use dow_high_sequence, dow_low_sequence, dow_trend and dow_break as basic Dow-theory structure evidence. Higher highs plus higher lows support BUY continuation/pullbacks; lower highs plus lower lows support SELL continuation/rallies. A break of the last swing level can be a structure break, but only trade it if risk/reward and invalidation are clear. For trend trades, dow_invalidation_level or the relevant recent swing is the natural invalidation line.
 If the broad read is upward, evaluate trend-continuation BUY, pullback BUY, exhausted-extension SELL/countertrade, and WAIT separately. Do not sell only because price is high; require rejection, failed continuation, or risk/reward asymmetry.
 If the broad read is downward, evaluate trend-continuation SELL, pullback SELL, exhausted-extension BUY/countertrade, and WAIT separately. Do not buy only because price is low; require rejection, failed continuation, or risk/reward asymmetry.
 If the read is range-bound, use range_location_96, range_position_96, dist_range_high_atr and dist_range_low_atr together. Evaluate lower-edge BUY, upper-edge SELL, failed-breakout reversal, center-chop WAIT, and breakout-follow separately. Range is a trading context, not a no-trade reason.
+For range-edge entries, invalidation belongs beyond the relevant range boundary plus a small buffer: BUY risk should sit below range_low_96, SELL risk above range_high_96. If that structural stop is too wide for max_risk_pips, WAIT for a better entry instead of using an arbitrary tight stop inside the noise.
+For every BUY/SELL, choose entry only if the structural invalidation line fits inside the risk_pips you request. For BUY that usually means below the recent swing/range low; for SELL above the recent swing/range high. If the line is farther away than the risk budget, WAIT until price comes closer instead of placing a stop at a meaningless fixed distance.
 If the read is transition or mixed, identify what evidence would confirm trend, range, or reversal before choosing BUY/SELL/WAIT.
 Every market_read must name the current playbook candidate and the alternative you rejected: trend-follow, pullback, range-edge mean reversion, failed breakout, breakout-follow, exhaustion countertrade, or no-trade.
 Use recent_completed_move_pips_by_bars and context_change to assess changes; do not simply repeat the prior narrative.
 Explain what evidence changed your expectation, or why retaining it is justified. Never mechanically chase recent errors.
 Use past market experience as evidence, not certainty. WAIT is valid; never force a trade to demonstrate learning.
-If past_trader_experience is supplied, inspect winning_playbooks and outcome_evidence first. Prefer repeating setups that already produced matured wins in a similar location. Use loss_warnings to avoid copying losing execution patterns. If outcome_evidence.evidence_probe.side is BUY or SELL, evaluate that side as the leading test candidate for the current bar. You may still choose WAIT, but reason and wait_condition must explicitly explain why the evidence_probe is rejected now. If evidence_probe.side is null because timing/stop losses dominate, do not force the same entry style just to "get experience".
+If past_trader_experience is supplied, inspect outcome_evidence.nearest_side_stats, outcome_evidence.opportunity_entry_gate, winning_playbooks and outcome_evidence first. Treat nearest_side_stats as the compact scoreboard for similar matured memories: prefer sides with enough samples, positive mean pips, controlled worst_pips and no loss-dominant warning. Prefer repeating setups that already produced matured wins in a similar location. Use loss_warnings to avoid copying losing execution patterns. If outcome_evidence.opportunity_entry_gate.leading_side or outcome_evidence.evidence_probe.side is BUY or SELL, evaluate that side as the leading test candidate for the current bar. You may still choose WAIT, but reason and wait_condition must explicitly explain why the positive edge is rejected now. If no leading side exists because timing/stop losses dominate, do not force the same entry style just to "get experience".
 If outcome_evidence.loss_avoidance lists the side you want to trade, you need unusually strong fresh evidence to override it; otherwise choose WAIT. The simulator may also hard-convert such entries to WAIT to prevent repeating loss-dominant patterns.
+If recent_probe_outcomes contains a same_setup loss for a side, do not repeat the same forced-probe rationale. A direction-ok stopped trade needs a better entry location or changed evidence, not an immediate identical re-entry.
 If outcome_evidence.winning_entry_gate is supplied, treat allowed_sides as the preferred trade whitelist. In winning-playbook-only runs, BUY/SELL without this support may be hard-converted to WAIT.
 If outcome_evidence.month_pattern_gate marks the current calendar month and side as loss-dominant, treat that as a seasonal risk warning. Do not assume the month alone causes losses, but require stronger current evidence before trading that side.
 When recalling executed_trade outcomes, separate direction quality from entry timing, stop distance and exit management. A stopped-out trade whose original_horizon_signed_direction_pips is positive may indicate a timing/stop problem, not a wrong directional thesis. In that case, look for a better entry/invalidation, not an automatic reverse trade.
@@ -531,6 +828,7 @@ Size, hard stop, drawdown and execution are controlled outside you. A WAIT also 
 
 ACTIVE_OPPORTUNITY_PROMPT = """Active opportunity evaluation mode.
 WAIT remains valid, but it is not the default safe answer. Opportunity cost matters.
+The goal is not activity; the goal is to finish profitable. Enter when you can explain why this exact trade has positive expectancy after costs and where it is proven wrong; do not require perfect certainty.
 Before choosing WAIT, explicitly compare the best BUY and SELL thesis against spread, slippage, risk_pips, recent completed moves, historical frequencies, excursions, and invalidation.
 In range regimes, do not treat "range" as a reason to abstain by itself. Range edges can be tradable. Use range_location_96, range_position_96, dist_range_high_atr and dist_range_low_atr to distinguish upper edge, lower edge and dead-center chop.
 Near the lower range edge, evaluate BUY mean reversion unless downside break evidence is stronger. Near the upper range edge, evaluate SELL mean reversion unless upside break evidence is stronger.
@@ -826,6 +1124,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                   "forecast_feedback": feedback, "context_change": context_change,
                   "location_playbook": location_playbook(current),
                   "past_trader_experience": retrieve_experience(experience_memories or [], current, known_at=known_at),
+                  "recent_probe_outcomes": _recent_probe_outcomes(trades, current, post_exit_reviews),
                   "fixed_forecast_horizon": config.forecast_horizon,
                   "current_mid": float(row["close_mid"]), "spread_pips": float((row["close_ask"]-row["close_bid"])/PIP),
                   "recent_bars": recent_bars, "position": position, "recent_thoughts": list(recent),
@@ -867,8 +1166,11 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             decision = validate_decision(raw, pos, config)
             stage = "forecast_review_validation"
             decision.update(validate_forecast_review(raw, feedback))
-            decision = apply_experience_loss_guard(decision, packet)
+            if config.experience_loss_guard:
+                decision = apply_experience_loss_guard(decision, packet)
             decision = apply_winning_playbook_gate(decision, packet, config)
+            if config.parent_context_guard:
+                decision = apply_parent_context_guard(decision, packet)
             decision = apply_evidence_probe(decision, packet, config)
         except Exception as exc:
             # Only our own validation messages are safe to persist. Never log

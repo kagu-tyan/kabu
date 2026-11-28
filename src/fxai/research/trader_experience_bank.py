@@ -15,12 +15,47 @@ from pathlib import Path
 
 
 KEYS = ("market_regime", "market_phase", "regime_volatility", "range_location_96")
+OPTIONAL_KEYS = ("parent_trend", "short_parent_alignment", "parent_trade_bias",
+                 "dow_high_sequence", "dow_low_sequence", "dow_trend", "dow_break")
+CATEGORY_WEIGHTS = {
+    "market_regime": 2.0,
+    "market_phase": 1.5,
+    "regime_volatility": 0.75,
+    "range_location_96": 2.0,
+}
+OPTIONAL_CATEGORY_WEIGHTS = {
+    "parent_trend": 1.5,
+    "short_parent_alignment": 1.0,
+    "parent_trade_bias": 1.0,
+    "dow_high_sequence": 0.8,
+    "dow_low_sequence": 0.8,
+    "dow_trend": 1.2,
+    "dow_break": 0.8,
+}
 NUMERIC = ("momentum_4", "momentum_16", "momentum_change_4", "body_balance",
            "upper_wick_ratio", "lower_wick_ratio", "rsi_change", "macd_hist_change",
            "pullback_atr", "rebound_atr", "regime_volatility_ratio",
            "regime_medium_direction_score", "regime_long_direction_score",
            "range_position_96", "dist_range_high_atr", "dist_range_low_atr")
 SCALES = (2, 4, 2, 0.5, 0.3, 0.3, 15, 0.5, 4, 4, 0.7, 2, 2, 0.25, 2, 2)
+NUMERIC_WEIGHTS = {
+    "momentum_4": 1.2,
+    "momentum_16": 1.2,
+    "momentum_change_4": 1.0,
+    "body_balance": 0.8,
+    "upper_wick_ratio": 0.7,
+    "lower_wick_ratio": 0.7,
+    "rsi_change": 0.8,
+    "macd_hist_change": 0.9,
+    "pullback_atr": 1.1,
+    "rebound_atr": 1.1,
+    "regime_volatility_ratio": 1.0,
+    "regime_medium_direction_score": 1.4,
+    "regime_long_direction_score": 1.3,
+    "range_position_96": 1.8,
+    "dist_range_high_atr": 1.5,
+    "dist_range_low_atr": 1.5,
+}
 
 
 def _finite(value):
@@ -139,12 +174,26 @@ def load_experience_bank(directory: Path, *, limit_files: int | None = None) -> 
 
 
 def _distance(memory_context: dict, current: dict) -> float:
-    category_penalty = sum(memory_context.get(key) != current.get(key) for key in KEYS)
+    category_penalty = sum(
+        CATEGORY_WEIGHTS[key]
+        for key in KEYS
+        if memory_context.get(key) != current.get(key)
+    )
+    category_penalty += sum(
+        OPTIONAL_CATEGORY_WEIGHTS[key]
+        for key in OPTIONAL_KEYS
+        if memory_context.get(key) is not None
+        and current.get(key) is not None
+        and memory_context.get(key) != current.get(key)
+    )
     numeric = []
+    weight_sum = 0.0
     for key, scale in zip(NUMERIC, SCALES):
         a, b = memory_context.get(key), current.get(key)
-        numeric.append(min(5.0, abs(a - b) / scale) if _finite(a) and _finite(b) else 2.0)
-    return category_penalty + (sum(numeric) / len(numeric))
+        weight = NUMERIC_WEIGHTS.get(key, 1.0)
+        numeric.append((min(5.0, abs(a - b) / scale) if _finite(a) and _finite(b) else 2.0) * weight)
+        weight_sum += weight
+    return category_penalty + (sum(numeric) / weight_sum)
 
 
 def _compact(row: dict, current: dict) -> dict:
@@ -152,7 +201,11 @@ def _compact(row: dict, current: dict) -> dict:
         "memory_id", "known_at", "action", "market_read", "reason",
         "opportunity_review", "forecast", "outcome", "outcome_label"
     )}
-    compact["context"] = {key: row["context"].get(key) for key in KEYS}
+    compact["context"] = {
+        key: row["context"].get(key)
+        for key in (*KEYS, *OPTIONAL_KEYS)
+        if row["context"].get(key) is not None
+    }
     compact["distance"] = round(_distance(row["context"], current), 4)
     return compact
 
@@ -358,6 +411,102 @@ def _winning_entry_gate(winning_rows: list[dict], loss_avoidance: dict,
     }
 
 
+def _opportunity_context_block(side: str, stats: dict, current: dict | None) -> str | None:
+    if not current:
+        return None
+    bias = current.get("parent_trade_bias")
+    location = current.get("range_location_96")
+    if bias == "mixed_parent_wait_for_clarity":
+        return "parent trend is mixed; do not auto-enter without clearer higher-timeframe bias"
+    if bias == "range_tactics":
+        edge_side = (side == "BUY" and location == "lower_edge") or (side == "SELL" and location == "upper_edge")
+        if not edge_side:
+            return "parent range only allows automatic probes at the matching range edge"
+        if (int(stats.get("samples") or 0) < 5
+                or int(stats.get("wins") or 0) < 4
+                or not (_finite(stats.get("win_rate")) and stats["win_rate"] >= 0.70)
+                or not (_finite(stats.get("mean_pips")) and stats["mean_pips"] >= 5.0)
+                or not (_finite(stats.get("worst_pips")) and stats["worst_pips"] >= 0.0)):
+            return "parent range edge auto-entry requires very clean nearest evidence with no losing nearest sample"
+    if bias in ("prefer_buy", "buy_pullback_or_wait", "buy_bias_wait_for_resume") and side == "SELL":
+        return "parent up-bias blocks automatic SELL countertrend probes"
+    if bias in ("prefer_sell", "sell_rally_or_wait", "sell_bias_wait_for_resume") and side == "BUY":
+        return "parent down-bias blocks automatic BUY countertrend probes"
+    return None
+
+
+def _opportunity_entry_gate(nearest_side_stats: dict, loss_avoidance: dict,
+                            current: dict | None = None) -> dict:
+    """Find a positive edge strong enough to test instead of passively waiting."""
+    blocked = {row.get("side") for row in loss_avoidance.get("avoid_sides", [])}
+    candidates = []
+    blocked_candidates = []
+    for side in ("BUY", "SELL"):
+        stats = nearest_side_stats.get(side) or {}
+        samples = int(stats.get("samples") or 0)
+        wins = int(stats.get("wins") or 0)
+        losses = int(stats.get("losses") or 0)
+        win_rate = stats.get("win_rate")
+        mean_pips = stats.get("mean_pips")
+        worst_pips = stats.get("worst_pips")
+        executed_samples = int(stats.get("executed_samples") or 0)
+        executed_wins = int(stats.get("executed_wins") or 0)
+        executed_hard_stops = int(stats.get("executed_hard_stops") or 0)
+        if side in blocked or samples < 3:
+            continue
+        if not (_finite(win_rate) and _finite(mean_pips) and _finite(worst_pips)):
+            continue
+        context_block = _opportunity_context_block(side, stats, current)
+        if context_block:
+            blocked_candidates.append({
+                "side": side,
+                "samples": samples,
+                "wins": wins,
+                "win_rate": win_rate,
+                "mean_pips": mean_pips,
+                "reason": context_block,
+            })
+            continue
+        if wins < 3 or win_rate < 0.60 or mean_pips < 3.0 or worst_pips < -6.0:
+            continue
+        if samples == 3 and losses:
+            continue
+        if executed_samples >= 2:
+            if executed_wins == 0:
+                continue
+            if executed_hard_stops >= 2 and executed_wins <= executed_hard_stops:
+                continue
+        other = nearest_side_stats.get("SELL" if side == "BUY" else "BUY") or {}
+        other_mean = other.get("mean_pips")
+        other_win_rate = other.get("win_rate")
+        if (_finite(other_mean) and _finite(other_win_rate)
+                and other_mean >= mean_pips - 1.0
+                and other_win_rate >= win_rate - 0.05):
+            continue
+        candidates.append({
+            "side": side,
+            "samples": samples,
+            "wins": wins,
+            "losses": losses,
+            "win_rate": win_rate,
+            "mean_pips": mean_pips,
+            "best_pips": stats.get("best_pips"),
+            "worst_pips": worst_pips,
+            "executed_samples": executed_samples,
+            "executed_wins": executed_wins,
+            "executed_hard_stops": executed_hard_stops,
+            "nearest_distance": stats.get("nearest_distance"),
+            "reason": "nearest similar side stats show strong expectancy without hard-stop dominated execution",
+        })
+    candidates.sort(key=lambda row: (row["mean_pips"], row["win_rate"], row["samples"]), reverse=True)
+    return {
+        "leading_side": candidates[0] if candidates else None,
+        "candidates": candidates,
+        "blocked_candidates": blocked_candidates,
+        "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context",
+    }
+
+
 def _context_pattern_gate(memories: list[dict], current: dict) -> dict:
     """Aggregate exact context performance so one bad month shape can be avoided."""
     by_side = {"BUY": [], "SELL": []}
@@ -483,6 +632,58 @@ def retrieve_experience(memories: list[dict], current: dict, *, limit: int = 15,
         values = [float(v) for v in values if _finite(v)]
         return round(sum(values) / len(values), 6) if values else None
 
+    def side_stats(rows: list[dict]) -> dict:
+        stats = {}
+        for side in ("BUY", "SELL"):
+            values = []
+            distances = []
+            labels = {}
+            for row in rows:
+                memory_side = _memory_side(row)
+                if memory_side != side:
+                    continue
+                pips = _memory_pips(row, side)
+                if pips is None:
+                    continue
+                values.append(pips)
+                distances.append(_distance(row["context"], current))
+                label = row.get("outcome_label") or classify_outcome(row.get("outcome"))
+                labels[label] = labels.get(label, 0) + 1
+            if not values:
+                stats[side] = {"samples": 0}
+                continue
+            wins = sum(value > 0 for value in values)
+            losses = sum(value <= 0 for value in values)
+            executed_rows = [
+                row for row in rows
+                if _memory_side(row) == side and (row.get("outcome") or {}).get("type") == "executed_trade"
+            ]
+            wait_rows = [
+                row for row in rows
+                if _memory_side(row) == side and (row.get("outcome") or {}).get("type") == "wait_shadow"
+            ]
+            stats[side] = {
+                "samples": len(values),
+                "wins": wins,
+                "losses": losses,
+                "win_rate": round(wins / len(values), 6),
+                "mean_pips": round(sum(values) / len(values), 6),
+                "best_pips": round(max(values), 6),
+                "worst_pips": round(min(values), 6),
+                "nearest_distance": round(min(distances), 4),
+                "outcome_labels": labels,
+                "executed_samples": len(executed_rows),
+                "executed_wins": sum(
+                    _finite((row.get("outcome") or {}).get("actual_exit_pips"))
+                    and (row["outcome"]["actual_exit_pips"] > 0)
+                    for row in executed_rows),
+                "executed_hard_stops": sum(
+                    (row.get("outcome") or {}).get("exit_reason") == "hard_stop"
+                    for row in executed_rows),
+                "wait_shadow_samples": len(wait_rows),
+            }
+        return stats
+
     wait_shadows = [row["outcome"] for row in outcome_rows
                     if row["outcome"].get("type") == "wait_shadow"]
     executed = [row["outcome"] for row in outcome_rows
@@ -517,6 +718,7 @@ def retrieve_experience(memories: list[dict], current: dict, *, limit: int = 15,
             "mean_original_horizon_direction_pips": avg(
                 row.get("original_horizon_signed_direction_pips") for row in executed),
         },
+        "nearest_side_stats": side_stats(outcome_rows),
     }
     outcome_evidence["evidence_probe"] = _choose_probe(wait_shadows, executed)
     outcome_evidence["loss_avoidance"] = _loss_avoidance(wait_shadows, executed)
@@ -545,6 +747,8 @@ def retrieve_experience(memories: list[dict], current: dict, *, limit: int = 15,
     outcome_evidence["winning_entry_gate"] = _winning_entry_gate(
         winning_rows, outcome_evidence["loss_avoidance"],
         outcome_evidence["context_pattern_gate"], current)
+    outcome_evidence["opportunity_entry_gate"] = _opportunity_entry_gate(
+        outcome_evidence["nearest_side_stats"], outcome_evidence["loss_avoidance"], current)
     return {
         "policy": "trader_experience_bank_v2",
         "memory_count": len(memories),

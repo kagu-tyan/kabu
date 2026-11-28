@@ -33,8 +33,14 @@ def main():
     parser.add_argument("--model", default=None, help="Optional OPENAI_MODEL override, e.g. gpt-6-luna.")
     parser.add_argument("--fast", action="store_true",
                         help="Faster experience farming: shorter window, fewer calls, no reflection.")
+    parser.add_argument("--winning-only", action="store_true",
+                        help="Only allow entries backed by nearby winning memories.")
     parser.add_argument("--no-winning-only", action="store_true",
-                        help="Allow entries without nearby winning memories.")
+                        help="Deprecated no-op; entries are unrestricted by default.")
+    parser.add_argument("--evidence-probe", action="store_true",
+                        help="Allow research-only conversion of model WAIT decisions into evidence-probe trades.")
+    parser.add_argument("--no-evidence-probe", action="store_true",
+                        help="Deprecated no-op; evidence probes are disabled by default.")
     parser.add_argument("--no-card", action="store_true", help="Do not create the latest paper-trader card after replay.")
     parser.add_argument("--no-readiness", action="store_true", help="Do not refresh the live-readiness gate after replay.")
     args = parser.parse_args()
@@ -58,8 +64,6 @@ def main():
         "--forecast-horizon", "8",
         "--active-opportunity",
         "--wait-learning",
-        "--evidence-probe-trading",
-        "--winning-playbook-only",
         "--post-exit-learning",
         "--max-reflection-calls", str(args.max_reflection_calls),
         "--units", str(args.units),
@@ -71,8 +75,10 @@ def main():
         command.append("--latest")
     else:
         command.extend(["--start-index", str(args.start_index)])
-    if args.no_winning_only:
-        command.remove("--winning-playbook-only")
+    if args.winning_only and not args.no_winning_only:
+        command.append("--winning-playbook-only")
+    if args.evidence_probe and not args.no_evidence_probe:
+        command.append("--evidence-probe-trading")
     env = None
     if args.model:
         env = os.environ.copy()

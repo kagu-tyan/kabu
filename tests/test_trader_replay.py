@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 import json
 
-from fxai.research.trader_replay import Experience, ReplayConfig, SYSTEM_PROMPT, _context, location_playbook, replay, smoke_decision, validate_decision
+from fxai.research.trader_replay import Experience, ReplayConfig, SYSTEM_PROMPT, _context, apply_evidence_probe, apply_parent_context_guard, location_playbook, replay, smoke_decision, validate_decision
 from fxai.research.market_context import build_market_context
 from fxai.research.trader_experience_bank import load_experience_bank, retrieve_experience
 
@@ -35,6 +35,16 @@ def test_memory_only_matured_and_prefix_invariant():
     assert sum(len(h["similar_cases"]) for h in packet) > 0
     known = data.iloc[570]["timestamp"] + pd.Timedelta(minutes=15)
     assert all(pd.Timestamp(r["known_at"]) <= known for h in packet for r in h["similar_cases"])
+
+
+def test_market_context_includes_basic_dow_structure():
+    ctx = build_market_context(candles())
+    row = ctx.iloc[550]
+    assert row["dow_high_sequence"] in {"higher_high", "lower_high", "equal_high", "unknown"}
+    assert row["dow_low_sequence"] in {"higher_low", "lower_low", "equal_low", "unknown"}
+    assert row["dow_trend"] in {"up_structure", "down_structure", "expanding_structure",
+                                "compressing_structure", "unknown"}
+    assert "dow_invalidation_level" in ctx.columns
 
 
 def test_original_thesis_preserved_and_forecasts_scored():
@@ -411,27 +421,278 @@ def test_replay_packet_includes_past_trader_experience():
 
 
 def test_evidence_probe_trading_converts_wait_to_bounded_probe():
+    decision = {
+        "action": "WAIT",
+        "opportunity_review": {
+            "buy_case": "Synthetic BUY case only",
+            "sell_case": "Synthetic SELL case only",
+            "wait_condition": "Synthetic WAIT condition only",
+        },
+    }
+    packet = {
+        "position": None,
+        "context": {},
+        "past_trader_experience": {
+            "outcome_evidence": {
+                "opportunity_entry_gate": {
+                    "leading_side": {
+                        "side": "SELL",
+                        "reason": "nearest similar side stats show positive expectancy",
+                    },
+                },
+                "evidence_probe": {},
+            },
+        },
+        "recent_probe_outcomes": [],
+    }
+    result = apply_evidence_probe(decision, packet, ReplayConfig(evidence_probe_trading=True))
+    assert result["model_action"] == "WAIT"
+    assert result["action"] == "SELL"
+    assert result["plan"]["risk_pips"] == 8.0
+
+
+def test_opportunity_gate_rejects_hard_stop_dominated_execution():
     context = {"market_regime": "range", "market_phase": "range",
-               "regime_volatility": "normal", "range_location_96": "lower_edge"}
+               "regime_volatility": "normal", "range_location_96": "upper_edge"}
+    memories = [
+        {"memory_id": f"wait{i}", "context": context, "action": "WAIT",
+         "outcome": {"type": "wait_shadow", "buy_pnl_pips": -10.0, "sell_pnl_pips": 12.0},
+         "outcome_label": "win_wait_sell"}
+        for i in range(3)
+    ]
+    memories.extend([
+        {"memory_id": f"exec_loss{i}", "context": context, "action": "SELL",
+         "outcome": {"type": "executed_trade", "side": "SELL",
+                     "actual_exit_pips": -8.0, "exit_reason": "hard_stop"},
+         "outcome_label": "loss_executed"}
+        for i in range(2)
+    ])
+    packet = retrieve_experience(memories, context)
+    stats = packet["outcome_evidence"]["nearest_side_stats"]["SELL"]
+    assert stats["executed_hard_stops"] == 2
+    assert packet["outcome_evidence"]["opportunity_entry_gate"]["leading_side"] is None
+
+
+def test_opportunity_gate_blocks_parent_range_non_edge_auto_entry():
+    context = {"market_regime": "range", "market_phase": "range",
+               "regime_volatility": "normal", "range_location_96": "upper_half",
+               "parent_trade_bias": "range_tactics"}
     memories = [
         {"memory_id": f"m{i}", "context": context, "action": "WAIT",
-         "outcome": {"type": "wait_shadow", "classification": "sell_positive",
-                     "buy_pnl_pips": -10.0, "sell_pnl_pips": pips},
+         "outcome": {"type": "wait_shadow", "buy_pnl_pips": -10.0, "sell_pnl_pips": 8.0},
          "outcome_label": "win_wait_sell"}
-        for i, pips in enumerate((6.0, 8.0, 5.0))
+        for i in range(5)
     ]
-    def decide(p):
-        raw = smoke_decision(p)
-        raw["action"] = "WAIT"
-        return raw
-    result = replay(candles(), decide,
-                    ReplayConfig(start_index=550, bars=5, max_calls=1,
-                                 evidence_probe_trading=True),
-                    experience_memories=memories)
-    decision = next(e for e in result["journal"] if e["event"] == "decision")
-    assert decision["model_action"] == "WAIT"
-    assert decision["action"] == "SELL"
-    assert decision["plan"]["risk_pips"] == 8.0
+    packet = retrieve_experience(memories, context)
+    gate = packet["outcome_evidence"]["opportunity_entry_gate"]
+    assert gate["leading_side"] is None
+    assert gate["blocked_candidates"][0]["side"] == "SELL"
+
+
+def test_evidence_probe_reentry_guard_blocks_same_failed_setup():
+    decision = {
+        "action": "WAIT",
+        "opportunity_review": {
+            "buy_case": "Synthetic BUY case only",
+            "sell_case": "Synthetic SELL case only",
+            "wait_condition": "Synthetic WAIT condition only",
+        },
+    }
+    packet = {
+        "position": None,
+        "past_trader_experience": {
+            "outcome_evidence": {
+                "opportunity_entry_gate": {
+                    "leading_side": {
+                        "side": "SELL",
+                        "reason": "nearest similar side stats show positive expectancy",
+                    },
+                },
+                "evidence_probe": {},
+            },
+        },
+        "recent_probe_outcomes": [{
+            "side": "SELL",
+            "same_setup": True,
+            "exit_reason": "hard_stop",
+            "realized_pips": -8.0,
+            "entry_index": 551,
+            "original_horizon_signed_direction_pips": 12.0,
+        }],
+    }
+    result = apply_evidence_probe(decision, packet, ReplayConfig(evidence_probe_trading=True))
+    assert result["action"] == "WAIT"
+    assert result["opportunity_probe_guard"]["blocked_side"] == "SELL"
+    assert "better entry" in result["opportunity_probe_guard"]["reason"]
+
+
+def test_evidence_probe_reentry_guard_blocks_repeated_side_losses():
+    decision = {
+        "action": "WAIT",
+        "opportunity_review": {
+            "buy_case": "Synthetic BUY case only",
+            "sell_case": "Synthetic SELL case only",
+            "wait_condition": "Synthetic WAIT condition only",
+        },
+    }
+    packet = {
+        "position": None,
+        "past_trader_experience": {
+            "outcome_evidence": {
+                "opportunity_entry_gate": {
+                    "leading_side": {
+                        "side": "SELL",
+                        "reason": "nearest similar side stats show positive expectancy",
+                    },
+                },
+                "evidence_probe": {},
+            },
+        },
+        "recent_probe_outcomes": [
+            {"side": "SELL", "same_setup": False, "exit_reason": "hard_stop",
+             "realized_pips": -8.0, "entry_index": 555},
+            {"side": "SELL", "same_setup": False, "exit_reason": "hard_stop",
+             "realized_pips": -8.0, "entry_index": 551},
+        ],
+    }
+    result = apply_evidence_probe(decision, packet, ReplayConfig(evidence_probe_trading=True))
+    assert result["action"] == "WAIT"
+    assert result["opportunity_probe_guard"]["blocked_side"] == "SELL"
+    assert "lost twice" in result["opportunity_probe_guard"]["reason"]
+
+
+def test_evidence_probe_uses_range_boundary_structural_risk():
+    decision = {
+        "action": "WAIT",
+        "opportunity_review": {
+            "buy_case": "Synthetic BUY case only",
+            "sell_case": "Synthetic SELL case only",
+            "wait_condition": "Synthetic WAIT condition only",
+        },
+    }
+    packet = {
+        "position": None,
+        "current_mid": 90.00,
+        "spread_pips": 0.5,
+        "context": {
+            "parent_trade_bias": "range_tactics",
+            "range_location_96": "upper_edge",
+            "range_high_96": 90.05,
+            "range_low_96": 89.50,
+        },
+        "past_trader_experience": {
+            "outcome_evidence": {
+                "opportunity_entry_gate": {
+                    "leading_side": {
+                        "side": "SELL",
+                        "reason": "clean upper-edge range fade",
+                    },
+                },
+                "evidence_probe": {},
+            },
+        },
+        "recent_probe_outcomes": [],
+    }
+    result = apply_evidence_probe(decision, packet, ReplayConfig(evidence_probe_trading=True))
+    assert result["action"] == "SELL"
+    assert result["plan"]["risk_pips"] == pytest.approx(6.5)
+
+
+def test_evidence_probe_blocks_range_entry_when_structural_stop_too_wide():
+    decision = {
+        "action": "WAIT",
+        "opportunity_review": {
+            "buy_case": "Synthetic BUY case only",
+            "sell_case": "Synthetic SELL case only",
+            "wait_condition": "Synthetic WAIT condition only",
+        },
+    }
+    packet = {
+        "position": None,
+        "current_mid": 90.00,
+        "spread_pips": 0.5,
+        "context": {
+            "parent_trade_bias": "range_tactics",
+            "range_location_96": "upper_edge",
+            "range_high_96": 90.30,
+            "range_low_96": 89.50,
+        },
+        "past_trader_experience": {
+            "outcome_evidence": {
+                "opportunity_entry_gate": {
+                    "leading_side": {
+                        "side": "SELL",
+                        "reason": "clean upper-edge range fade",
+                    },
+                },
+                "evidence_probe": {},
+            },
+        },
+        "recent_probe_outcomes": [],
+    }
+    result = apply_evidence_probe(decision, packet, ReplayConfig(evidence_probe_trading=True))
+    assert result["action"] == "WAIT"
+    assert result["opportunity_probe_guard"]["blocked_side"] == "SELL"
+    assert "structural stop" in result["opportunity_probe_guard"]["reason"]
+
+
+def test_evidence_probe_blocks_trend_entry_when_swing_stop_too_wide():
+    decision = {
+        "action": "WAIT",
+        "opportunity_review": {
+            "buy_case": "Synthetic BUY case only",
+            "sell_case": "Synthetic SELL case only",
+            "wait_condition": "Synthetic WAIT condition only",
+        },
+    }
+    packet = {
+        "position": None,
+        "current_mid": 90.00,
+        "spread_pips": 0.5,
+        "context": {
+            "parent_trade_bias": "prefer_buy",
+            "swing_low_16": 89.85,
+            "swing_high_16": 90.20,
+        },
+        "past_trader_experience": {
+            "outcome_evidence": {
+                "opportunity_entry_gate": {
+                    "leading_side": {
+                        "side": "BUY",
+                        "reason": "clean parent-trend continuation",
+                    },
+                },
+                "evidence_probe": {},
+            },
+        },
+        "recent_probe_outcomes": [],
+    }
+    result = apply_evidence_probe(decision, packet, ReplayConfig(evidence_probe_trading=True))
+    assert result["action"] == "WAIT"
+    assert result["opportunity_probe_guard"]["blocked_side"] == "BUY"
+    assert "recent swing" in result["opportunity_probe_guard"]["reason"]
+
+
+def test_parent_context_guard_blocks_range_middle_entry():
+    decision = {
+        "action": "SELL",
+        "opportunity_review": {
+            "buy_case": "Synthetic BUY case only",
+            "sell_case": "Synthetic SELL case only",
+            "wait_condition": "Synthetic WAIT condition only",
+        },
+    }
+    packet = {
+        "position": None,
+        "context": {
+            "parent_trade_bias": "range_tactics",
+            "range_location_96": "upper_half",
+            "dow_trend": "compressing_structure",
+        },
+    }
+    result = apply_parent_context_guard(decision, packet)
+    assert result["action"] == "WAIT"
+    assert result["parent_context_guard"]["blocked_side"] == "SELL"
 
 
 def test_experience_loss_guard_converts_loss_dominant_entry_to_wait():
@@ -453,7 +714,8 @@ def test_experience_loss_guard_converts_loss_dominant_entry_to_wait():
         raw["risk_pips"] = 8.0
         return raw
     result = replay(candles(), decide,
-                    ReplayConfig(start_index=550, bars=5, max_calls=1),
+                    ReplayConfig(start_index=550, bars=5, max_calls=1,
+                                 experience_loss_guard=True),
                     experience_memories=memories)
     decision = next(e for e in result["journal"] if e["event"] == "decision")
     assert decision["model_action"] == "SELL"

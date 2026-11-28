@@ -294,6 +294,34 @@ def forecast_benchmarks(experience_packet, horizon):
     return {"uniform_zero": uniform, "historical": historical}
 
 
+def model_evidence_packet(packet):
+    """Keep execution gates internal; give the trader observations, not permissions."""
+    def clean(value):
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        result = {}
+        for key, item in value.items():
+            if key in ("loss_avoidance", "winning_entry_gate", "opportunity_entry_gate",
+                       "evidence_probe", "avoid_sides", "allow_sides", "location_playbook",
+                       "primary_candidate", "opposing_candidate", "wait_only_if"):
+                continue
+            if key in ("context_pattern_gate", "month_pattern_gate"):
+                if isinstance(item, dict):
+                    result[key.replace("_gate", "_statistics")] = clean({
+                        k: v for k, v in item.items()
+                        if k in ("stats_by_side", "month_of_year", "samples", "context", "matched_context")
+                    })
+                continue
+            if key in ("warning", "evidence_warning") and isinstance(item, str):
+                result[key] = "Use completed observations to improve the next decision. Keep executed fills, comparison simulations and pending outcomes distinct."
+                continue
+            result[key] = clean(item)
+        return result
+    return clean(packet)
+
+
 def location_playbook(current):
     """Causal location hint for the LLM; it is not an executable signal."""
     location = current.get("range_location_96")
@@ -776,7 +804,7 @@ SYSTEM_PROMPT = """あなたは独立したAUD/JPYトレーダーである。目
 相場情報、指標、過去の成功と失敗、各種ゲートやplaybookは判断の武器であり命令ではない。何を重視するかは自分で決めよ。
 過去相場での取引、WAIT、決済後の値動き、比較検証はすべて成長のための経験である。失敗を避けるだけでなく、どうすれば利益を取れたかを考えよ。失敗した方向を一律に避けず、方向、タイミング、損切り、利確のどこを改善すべきか特定せよ。
 判断を正当化したり注意書きを繰り返したりするより、具体的な改善仮説を立て、現在の相場に適用し、次の結果で検証せよ。比較検証の損益と実行損益は区別し、未確定の結果や未来の情報は使わない。
-損切り幅と利確は自分で判断し、口座のリスク制限を守れ。
+自分で判断することを恐れるな。予測を過信せず、間違いは修正し、成功も失敗も次の武器にせよ。損切り幅と利確は自分で判断し、口座のリスク制限を守れ。
 If fixed_forecast_horizon is not null, use that exact horizon_bars. Otherwise choose 4, 8 or 16.
 Write all explanatory text in Japanese; keep JSON keys, action names and numeric values unchanged.
 When holding, read the immutable original thesis and subsequent decisions. Compare actual progress to original and latest forecast.
@@ -789,8 +817,8 @@ action: WAIT/BUY/SELL when flat, HOLD/EXIT when holding.
 market_read: your own concise read of the current market location and phase, in Japanese, <=600 characters. Do not merely repeat provided labels. Describe whether price is near a range edge, range center, breakout/rejection area, pullback, trend continuation or transition, and what would invalidate that read.
 Use observed_context.range_location_96 as optional evidence; your own market read takes precedence.
 When flat, opportunity_review is also required: {buy_case:string, sell_case:string, wait_condition:string}. It must compare the best BUY and best SELL setup for this exact location before choosing WAIT/BUY/SELL. wait_condition must name the concrete missing evidence if action is WAIT.
-Use any relevant evidence to compare current opportunities; location_playbook is optional guidance.
-opportunity_review must not be a future hypothetical. Do not write phrases like "if price approaches/reaches", "近づいた場合" or "接近して"; judge the current bar.
+Use any relevant evidence to compare current opportunities.
+Judge the current opportunity using available evidence; explain anticipated price developments and the conditions that would invalidate your thesis.
 reason and difference_from_expectation: nonempty explicit explanations, each <=600 characters.
 learning_update: Japanese explanation <=600 characters. Use completed forecast, WAIT and exit reviews to identify a specific mistake or successful behavior, propose an improvement hypothesis and explain how it affects the current decision. If no new result, use existing experience and current observations. Do not repeat generic caveats or invent outcomes.
 forecast: {horizon_bars:4 or 8 or 16, up: probability, flat: probability, down: probability, expected_move_pips: signed number}.
@@ -1128,7 +1156,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         calls += 1
         stage = "model_request"
         try:
-            raw = decide(packet)
+            raw = decide(model_evidence_packet(packet))
             stage = "decision_validation"
             decision = validate_decision(raw, pos, config)
             stage = "forecast_review_validation"

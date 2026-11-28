@@ -13,6 +13,7 @@ dependencies = [
   "lightgbm>=4.3",
   "joblib>=1.3",
   "yfinance>=0.2.50",
+  "MetaTrader5>=5.0.6231; platform_system == 'Windows'",
 ]
 
 [tool.pytest.ini_options]

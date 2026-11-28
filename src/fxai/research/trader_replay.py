@@ -51,8 +51,11 @@ class ReplayConfig:
     dynamic_timing: bool = False
     evidence_probe_trading: bool = False
     winning_playbook_only: bool = False
+    terminal_decision: bool = False
 
     def validate(self):
+        if type(self.terminal_decision) is not bool:
+            raise ValueError("Invalid terminal decision flag")
         if type(self.winning_playbook_only) is not bool:
             raise ValueError("Invalid winning playbook only flag")
         if type(self.evidence_probe_trading) is not bool:
@@ -759,7 +762,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                     wait_reviews.append(review)
                     reviewed_waits.add(d["origin_index"])
                     journal.append({"event": "wait_review", **review})
-        if stopped or i == end:
+        if stopped or (i == end and not config.terminal_decision):
             break
         if calls >= config.max_calls:
             # Continue observing until replay end to score outstanding forecasts.

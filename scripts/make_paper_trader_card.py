@@ -35,6 +35,12 @@ def _fmt_pips(value: object) -> str:
     return "n/a"
 
 
+def _fmt_price(value: object) -> str:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return f"{value:.3f}"
+    return "n/a"
+
+
 def _decision_side(decision: dict) -> str:
     action = decision.get("action", "UNKNOWN")
     override = decision.get("evidence_probe_override")
@@ -65,19 +71,22 @@ def _entry_rejections(journal: list[dict]) -> dict[str, int]:
     return dict(sorted(reasons.items()))
 
 
-def _latest_trade_summary(trades: list[dict]) -> dict | None:
+def _latest_trade_summary(trades: list[dict], units: int | float | None) -> dict | None:
     if not trades:
         return None
     trade = trades[-1]
     side = "BUY" if trade.get("side") == 1 else "SELL" if trade.get("side") == -1 else "UNKNOWN"
+    pnl = trade.get("pnl_yen")
     return {
         "side": side,
         "entry_bar": trade.get("entry_bar"),
         "exit_bar": trade.get("exit_bar"),
+        "entry_price": trade.get("entry_price"),
+        "exit_price": trade.get("exit_price"),
         "exit_reason": trade.get("exit_reason"),
-        "pnl_yen": trade.get("pnl_yen"),
-        "realized_pips": ((trade.get("pnl_yen") or 0) / (trade.get("units") or 1) / 0.01)
-        if isinstance(trade.get("pnl_yen"), (int, float)) and trade.get("units")
+        "pnl_yen": pnl,
+        "realized_pips": ((pnl or 0) / units / 0.01)
+        if isinstance(pnl, (int, float)) and isinstance(units, (int, float)) and units
         else None,
     }
 
@@ -88,6 +97,7 @@ def build_card(record: dict, source_path: Path) -> dict:
     metrics = record.get("metrics") or {}
     config = record.get("config") or {}
     account = record.get("account_settings") or {}
+    units = account.get("units") or config.get("units")
     latest = _last_decision(journal)
     usage = record.get("llm_usage") or []
     prompt_tokens = sum((item.get("usage") or {}).get("prompt_tokens", 0) for item in usage)
@@ -104,7 +114,7 @@ def build_card(record: dict, source_path: Path) -> dict:
         "account": {
             "initial_cash_yen": account.get("initial_cash") or config.get("initial_cash"),
             "final_cash_yen": final_cash,
-            "units": account.get("units") or config.get("units"),
+            "units": units,
             "max_drawdown_yen": account.get("max_drawdown_yen") or config.get("max_drawdown_yen"),
             "max_risk_pips": account.get("max_risk_pips") or config.get("max_risk_pips"),
         },
@@ -119,6 +129,7 @@ def build_card(record: dict, source_path: Path) -> dict:
         "latest_decision": None if latest is None else {
             "known_at": latest.get("known_at"),
             "action": _decision_side(latest),
+            "price_mid": latest.get("origin_mid"),
             "market_read": latest.get("market_read"),
             "reason": latest.get("reason"),
             "forecast": latest.get("forecast"),
@@ -128,7 +139,7 @@ def build_card(record: dict, source_path: Path) -> dict:
             "invalidation": (latest.get("plan") or {}).get("invalidation"),
             "opportunity_review": latest.get("opportunity_review"),
         },
-        "latest_closed_trade": _latest_trade_summary(trades),
+        "latest_closed_trade": _latest_trade_summary(trades, units),
         "operations_health": {
             "stopped": record.get("stopped"),
             "decision_calls": record.get("calls"),
@@ -172,6 +183,7 @@ def write_markdown(card: dict, path: Path) -> None:
         "## Latest Decision",
         f"- Known at: `{latest.get('known_at', 'n/a')}`",
         f"- Action: `{latest.get('action', 'n/a')}`",
+        f"- Price mid: `{_fmt_price(latest.get('price_mid'))}`",
         f"- Forecast: `{latest.get('forecast')}`",
         f"- Risk: `{_fmt_pips(latest.get('risk_pips'))}`",
         f"- Market read: {latest.get('market_read', 'n/a')}",
@@ -182,8 +194,11 @@ def write_markdown(card: dict, path: Path) -> None:
         "## Latest Closed Trade",
         f"- Side: `{trade.get('side', 'n/a')}`",
         f"- Entry: `{trade.get('entry_bar', 'n/a')}`",
+        f"- Entry price: `{_fmt_price(trade.get('entry_price'))}`",
         f"- Exit: `{trade.get('exit_bar', 'n/a')}`",
+        f"- Exit price: `{_fmt_price(trade.get('exit_price'))}`",
         f"- Exit reason: `{trade.get('exit_reason', 'n/a')}`",
+        f"- Realized: `{_fmt_pips(trade.get('realized_pips'))}`",
         f"- PnL: `{_fmt_yen(trade.get('pnl_yen'))}`",
         "",
         "## Health",

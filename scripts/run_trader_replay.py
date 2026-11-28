@@ -112,7 +112,9 @@ def main():
             usage.append({"purpose": "decision", "model": result.model, "usage": result.usage})
             count = sum(u["purpose"] == "decision" for u in usage)
             action = result.payload.get("action")
-            message = f"Decision {count}/{a.max_api_calls} at {packet['known_at']}: {action}"
+            message = (f"Decision {count}/{a.max_api_calls} at {packet['known_at']}: "
+                       f"{action} @ mid {packet['current_mid']:.3f} "
+                       f"(spread {packet['spread_pips']:.1f}p)")
             print(message.encode("cp932", errors="replace").decode("cp932"), flush=True)
             return result.payload
         if a.max_reflection_calls:
@@ -153,6 +155,20 @@ def main():
         print("No decision attempted; inspect scheduled bars and context readiness. This is not a model WAIT.")
     print(f"Decisions attempted: {result['calls']}; stopped: {result['stopped']}; mode: {result['mode']}")
     print(f"Reflection attempts: {result['reflection_calls']}; completed: {result['completed_self_reviews']}")
+    if result["trades"]:
+        print("Trade summary:")
+        def price_text(value):
+            return f"{value:.3f}" if isinstance(value, (int, float)) else "n/a"
+        for trade in result["trades"]:
+            side = "BUY" if trade.get("side") == 1 else "SELL" if trade.get("side") == -1 else "UNKNOWN"
+            pnl = trade.get("pnl_yen", 0.0)
+            pips = pnl / a.units / 0.01 if a.units else 0.0
+            print(
+                f"- {side} entry {price_text(trade.get('entry_price'))} -> "
+                f"exit {price_text(trade.get('exit_price'))} "
+                f"({pips:+.1f}p, {pnl:+.0f} yen, {trade.get('exit_reason')})",
+                flush=True,
+            )
     if result["post_exit_summary"] is not None:
         print("Post-exit learning:", json.dumps(result["post_exit_summary"]))
     if result["wait_summary"] is not None:

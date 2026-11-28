@@ -87,11 +87,14 @@ def _rank_bucket(label: str) -> int:
     return order.get(label, 5)
 
 
-def load_experience_bank(directory: Path, *, limit_files: int = 200) -> list[dict]:
+def load_experience_bank(directory: Path, *, limit_files: int | None = None) -> list[dict]:
     if not directory.exists():
         return []
     memories = []
-    for path in sorted(directory.glob("*.json"), reverse=True)[:limit_files]:
+    paths = sorted(directory.glob("*.json"), reverse=True)
+    if limit_files is not None:
+        paths = paths[:limit_files]
+    for path in paths:
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -437,7 +440,7 @@ def _month_pattern_gate(memories: list[dict], month_of_year: str | None) -> dict
     }
 
 
-def retrieve_experience(memories: list[dict], current: dict, *, limit: int = 6,
+def retrieve_experience(memories: list[dict], current: dict, *, limit: int = 15,
                         known_at: str | None = None) -> dict:
     if not memories:
         return {"policy": "trader_experience_bank_v2", "memory_count": 0,
@@ -464,17 +467,17 @@ def retrieve_experience(memories: list[dict], current: dict, *, limit: int = 6,
         _compact(row, current) for row in ranked
         if (row.get("outcome_label") or classify_outcome(row.get("outcome")))
         in {"win_executed", "win_wait_buy", "win_wait_sell"}
-    ][:4]
+    ][:8]
     winning_rows = [
         row for row in ranked
         if (row.get("outcome_label") or classify_outcome(row.get("outcome")))
         in {"win_executed", "win_wait_buy", "win_wait_sell"}
-    ][:12]
+    ][:24]
     loss_warnings = [
         _compact(row, current) for row in ranked
         if (row.get("outcome_label") or classify_outcome(row.get("outcome")))
         in {"direction_ok_timing_loss", "loss_executed", "loss_wait"}
-    ][:4]
+    ][:8]
 
     def avg(values):
         values = [float(v) for v in values if _finite(v)]

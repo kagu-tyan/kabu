@@ -90,11 +90,12 @@ def _run_one(job: dict, args: argparse.Namespace, env: dict[str, str], data_role
         "--max-api-calls", str(args.max_api_calls),
         "--max-reflection-calls", str(args.max_reflection_calls),
         "--units", str(args.units),
-        "--max-risk-pips", str(args.max_risk_pips),
         "--model", args.model,
         "--no-card",
         "--no-readiness",
     ]
+    if args.max_risk_pips is not None:
+        command.extend(["--max-risk-pips", str(args.max_risk_pips)])
     if args.winning_only and not args.no_winning_only:
         command.append("--winning-only")
     if args.evidence_probe and not args.no_evidence_probe:
@@ -163,7 +164,8 @@ def main() -> int:
     parser.add_argument("--bars", type=int, default=48)
     parser.add_argument("--max-api-calls", type=int, default=8)
     parser.add_argument("--max-reflection-calls", type=int, default=0)
-    parser.add_argument("--max-risk-pips", type=float, default=8.0)
+    parser.add_argument("--max-risk-pips", type=float, default=None,
+                        help="Optional per-trade cap; omit to let the AI choose within account drawdown limits.")
     parser.add_argument("--start-index", type=int, default=None,
                         help="Optional manual start. If omitted, windows are spread across the partition.")
     parser.add_argument("--step", type=int, default=None,

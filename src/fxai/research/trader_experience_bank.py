@@ -753,9 +753,9 @@ def retrieve_experience(memories: list[dict], current: dict, *, limit: int = 15,
         "policy": "trader_experience_bank_v2",
         "memory_count": len(memories),
         "warning": (
-            "Prior replay memories are simulated research experience. "
-            "Prefer winning_playbooks when the current location matches. "
-            "Treat loss_warnings as avoid-repeat evidence, not as entries to copy."
+            "Use completed replay memories as practical learning experience. "
+            "Extract useful timing, direction and management lessons from both successes and failures. "
+            "Loss warnings are diagnostic clues for improving execution, not reasons to avoid a direction. Compare alternative outcomes with executed outcomes and test improvements."
         ),
         "winning_playbooks": winning_playbooks,
         "loss_warnings": loss_warnings,

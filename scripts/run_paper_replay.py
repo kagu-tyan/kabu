@@ -29,7 +29,8 @@ def main():
     parser.add_argument("--units", type=int, default=10000)
     parser.add_argument("--initial-cash", type=float, default=100000.0)
     parser.add_argument("--max-drawdown-yen", type=float, default=10000.0)
-    parser.add_argument("--max-risk-pips", type=float, default=8.0)
+    parser.add_argument("--max-risk-pips", type=float, default=None,
+                        help="Optional per-trade cap; omit to let the AI choose within account drawdown limits.")
     parser.add_argument("--model", default=None, help="Optional OPENAI_MODEL override, e.g. gpt-6-luna.")
     parser.add_argument("--fast", action="store_true",
                         help="Faster experience farming: shorter window, fewer calls, no reflection.")
@@ -69,7 +70,7 @@ def main():
         "--units", str(args.units),
         "--initial-cash", str(args.initial_cash),
         "--max-drawdown-yen", str(args.max_drawdown_yen),
-        "--max-risk-pips", str(args.max_risk_pips),
+        "--max-risk-pips", str(args.max_risk_pips if args.max_risk_pips is not None else args.max_drawdown_yen / (0.01 * args.units)),
     ]
     if args.start_index is None:
         command.append("--latest")

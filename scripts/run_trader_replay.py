@@ -173,8 +173,7 @@ def main():
             raw = smoke_decision(packet)
             if minute_monitor:
                 mid = packet["current_mid"]
-                raw["watch_plan"] = {"above_price": mid+.05, "below_price": mid-.05, "move_pips": 5,
-                                     "max_wait_minutes": 10, "above_reason": "Smoke", "below_reason": "Smoke", "reason": "Smoke"}
+                raw["watch_plan"] = {"above_price": mid+.05, "below_price": mid-.05, "above_reason": "Smoke", "below_reason": "Smoke", "reason": "Smoke"}
             return raw
     result = replay(data, decide, config, reflect=reflect, experience_memories=experience_memories, minute_candles=minute_candles)
     if core is not None:

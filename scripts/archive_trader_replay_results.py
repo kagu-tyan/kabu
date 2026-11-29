@@ -71,7 +71,7 @@ def _report_summary(path: Path) -> dict:
     }
 
 
-def _archive_one(src: Path, dst_root: Path, kind: str, rel_dir: Path, *, scale: float) -> dict:
+def _archive_one(src: Path, dst_root: Path, kind: str, rel_dir: Path, *, scale: float, base_units: int = 1000) -> dict:
     if _contains_secret_marker(src):
         raise ValueError(f"Refusing to archive possible secret-bearing file: {src}")
     dst = dst_root / rel_dir / f"{src.name}.gz"
@@ -87,7 +87,7 @@ def _archive_one(src: Path, dst_root: Path, kind: str, rel_dir: Path, *, scale: 
     }
     if kind == "replay":
         try:
-            row["summary"] = summarize_file(src, scale=scale)
+            row["summary"] = summarize_file(src, scale=scale, base_units=base_units)
         except (OSError, ValueError, TypeError, KeyError):
             row["summary"] = None
     elif kind == "report":
@@ -111,9 +111,9 @@ def main() -> int:
     files = []
     for path in replay_paths:
         month = path.stem[:6] if len(path.stem) >= 6 else "unknown"
-        files.append(_archive_one(path, args.output_dir, "replay", Path("replays") / month, scale=scale))
+        files.append(_archive_one(path, args.output_dir, "replay", Path("replays") / month, scale=scale, base_units=args.base_units))
     for path in report_paths:
-        files.append(_archive_one(path, args.output_dir, "report", Path("reports"), scale=scale))
+        files.append(_archive_one(path, args.output_dir, "report", Path("reports"), scale=scale, base_units=args.base_units))
     replay_summaries = [
         row["summary"] for row in files
         if row["kind"] == "replay" and isinstance(row.get("summary"), dict)

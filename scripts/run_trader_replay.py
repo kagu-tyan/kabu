@@ -121,7 +121,7 @@ def main():
                 usage.append({"purpose": "core_learning", "model": response.model, "usage": response.usage})
                 return response.payload
             core = CoreMemory(ROOT / "research" / "trader_core_memory", cutoff, experience_memories, learn,
-                              scope=f"AUDJPY:{research_digest}:{selection_digest}:{llm.model}",
+                              scope=f"AUDJPY:{research_digest}:{selection_digest}:{llm.model}:bank={not a.disable_experience_bank}",
                               max_calls=a.max_api_calls + 1)
             print(f"Core memory: {core.initial_task_count} tasks, {len(experience_memories)} causal experiences; learning budget {core.max_calls}", flush=True)
         def decide(packet):

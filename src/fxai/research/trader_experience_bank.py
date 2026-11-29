@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-from datetime import datetime, timezone
 
 
 KEYS = ("market_regime", "market_phase", "regime_volatility", "range_location_96")
@@ -63,14 +62,6 @@ def _finite(value):
     return isinstance(value, (float, int)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _timestamp(value):
-    try:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
-    except (AttributeError, ValueError, TypeError):
-        return None
-
-
 def _decision_outcomes(record):
     waits = {r.get("origin_index"): r for r in record.get("wait_reviews", [])
              if isinstance(r, dict) and r.get("status") == "completed"}
@@ -88,8 +79,7 @@ def _decision_outcomes(record):
                 "pnl_yen": trade.get("pnl_yen"),
                 "pnl_pips": trade.get("pnl_pips"),
                 "exit_reason": trade.get("exit_reason"),
-                "actual_exit_pips": diagnostic.get("actual_exit_pips", trade.get("pnl_pips")),
-                "outcome_known_at": diagnostic.get("known_at") or trade.get("exit_bar"),
+                "actual_exit_pips": diagnostic.get("actual_exit_pips"),
                 "original_horizon_signed_direction_pips": diagnostic.get("original_horizon_signed_direction_pips"),
                 "initial_stop_shadow": diagnostic.get("initial_stop_shadow"),
             }
@@ -157,7 +147,6 @@ def load_experience_bank(directory: Path, *, limit_files: int | None = None) -> 
                 review = waits[origin]
                 outcome = {
                     "type": "wait_shadow",
-                    "outcome_known_at": review.get("known_at"),
                     "classification": review.get("classification"),
                     "actual_midpoint_pips": review.get("actual_midpoint_pips"),
                     "buy_pnl_pips": review.get("buy", {}).get("pnl_pips"),
@@ -171,10 +160,6 @@ def load_experience_bank(directory: Path, *, limit_files: int | None = None) -> 
             memories.append({
                 "memory_id": f"{path.stem}:{origin}",
                 "known_at": known_at,
-                "model": (record.get("model_settings") or {}).get("requested_model"),
-                "policy": record.get("policy"),
-                "learning_update": event.get("learning_update"),
-                "risk_pips": event.get("risk_pips"),
                 "month_of_year": month_of_year,
                 "action": event.get("action"),
                 "context": context,
@@ -214,8 +199,7 @@ def _distance(memory_context: dict, current: dict) -> float:
 def _compact(row: dict, current: dict) -> dict:
     compact = {key: row.get(key) for key in (
         "memory_id", "known_at", "action", "market_read", "reason",
-        "opportunity_review", "forecast", "outcome", "outcome_label",
-        "learning_update", "model", "policy", "risk_pips"
+        "opportunity_review", "forecast", "outcome", "outcome_label"
     )}
     compact["context"] = {
         key: row["context"].get(key)
@@ -607,23 +591,6 @@ def _month_pattern_gate(memories: list[dict], month_of_year: str | None) -> dict
 
 def retrieve_experience(memories: list[dict], current: dict, *, limit: int = 15,
                         known_at: str | None = None) -> dict:
-    # Only matured, strictly earlier observations may inform historical decisions.
-    # Keep the raw archive intact; repeated timestamps/actions are not independent evidence.
-    cutoff = _timestamp(known_at)
-    unique = {}
-    for row in memories:
-        observed = _timestamp(row.get("known_at"))
-        outcome = row.get("outcome") or {}
-        matured = _timestamp(outcome.get("outcome_known_at"))
-        if cutoff is not None and (observed is None or observed >= cutoff or matured is None or matured >= cutoff):
-            continue
-        if not outcome:
-            continue
-        key = (observed or row.get("memory_id"), row.get("action"), outcome.get("type"))
-        old = unique.get(key)
-        if old is None or row["memory_id"] > old["memory_id"]:
-            unique[key] = row
-    memories = list(unique.values())
     if not memories:
         return {"policy": "trader_experience_bank_v2", "memory_count": 0,
                 "similar": [], "winning_playbooks": [], "loss_warnings": [],
@@ -794,5 +761,4 @@ def retrieve_experience(memories: list[dict], current: dict, *, limit: int = 15,
         "loss_warnings": loss_warnings,
         "outcome_evidence": outcome_evidence,
         "similar": similar,
-        "learning_guidance": "Compare successful and unsuccessful observations in similar contexts. Identify the distinguishing market conditions, entry timing and management choices. Treat prior learning_update as a hypothesis, not a rule; test it against current evidence. Separate executed results from WAIT comparisons and account for differing models and risk settings.",
     }

@@ -727,7 +727,7 @@ def forecast_score_summary(scored):
     return result
 
 
-def forecast_feedback(data, index, forecasts, previous_decision):
+def forecast_feedback(data, index, forecasts, previous_decision, *, scale=1):
     """Give factual feedback on matured forecasts and unfinished progress.
     
     All outcomes must already be known at the current completed bar.
@@ -738,8 +738,8 @@ def forecast_feedback(data, index, forecasts, previous_decision):
     previous_index = previous_decision["origin_index"] if previous_decision else -1
     scored = sorted(
         (f for f in forecasts if f["status"] == "scored"
-         and f["index"] + f["forecast"]["horizon_bars"] <= index),
-        key=lambda f: (f["index"] + f["forecast"]["horizon_bars"], f["index"]),
+         and f["index"] + scale*f["forecast"]["horizon_bars"] <= index),
+        key=lambda f: (f["index"] + scale*f["forecast"]["horizon_bars"], f["index"]),
     )
     def summary(f):
         predicted = f["forecast"]["expected_move_pips"]
@@ -751,14 +751,14 @@ def forecast_feedback(data, index, forecasts, previous_decision):
                 "probabilities": {k: f["forecast"][k] for k in ("up", "flat", "down")},
                 "brier": round(f["brier"], 6)}
     new = [summary(f) for f in scored
-           if f["index"] + f["forecast"]["horizon_bars"] > previous_index]
+           if f["index"] + scale*f["forecast"]["horizon_bars"] > previous_index]
     pending = []
     for f in forecasts[-16:]:
         elapsed = index - f["index"]
-        if (f["status"] == "pending" and 0 < elapsed < f["forecast"]["horizon_bars"]
-                and now - data.iloc[f["index"]]["timestamp"] == STEP*elapsed):
+        if (f["status"] == "pending" and 0 < elapsed < scale*f["forecast"]["horizon_bars"]
+                and now - data.iloc[f["index"]]["timestamp"] == STEP/scale*elapsed):
             pending.append({"forecast_index": f["index"], "origin": f["known_at_origin"],
-                            "elapsed_bars": elapsed, "horizon_bars": f["forecast"]["horizon_bars"],
+                            "elapsed_bars": elapsed/scale, "horizon_bars": f["forecast"]["horizon_bars"],
                             "predicted_final_pips": f["forecast"]["expected_move_pips"],
                             "actual_so_far_pips": round((mid-f["origin_mid"])/PIP, 4)})
     bias = []
@@ -772,8 +772,8 @@ def forecast_feedback(data, index, forecasts, previous_decision):
                          "outcome_counts": {k: sum(f["outcome"] == k for f in group) for k in ("up","flat","down")}})
     moves = {}
     for h in HORIZONS:
-        if index >= h and now-data.iloc[index-h]["timestamp"] == STEP*h:
-            moves[str(h)] = round((mid-float(data.iloc[index-h]["close_mid"]))/PIP, 4)
+        if index >= h*scale and now-data.iloc[index-h*scale]["timestamp"] == STEP*h:
+            moves[str(h)] = round((mid-float(data.iloc[index-h*scale]["close_mid"]))/PIP, 4)
     return {"newly_resolved": new, "latest_resolved": [summary(f) for f in scored[-6:]],
             "required_review": new[-1] if new else None, "pending_progress": pending,
             "recent_bias_by_horizon": bias, "recent_completed_move_pips_by_bars": moves,
@@ -854,7 +854,7 @@ def validate_self_review(raw):
 
 
 def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Callable[[dict], dict] | None = None,
-           experience_memories: list[dict] | None = None):
+           experience_memories: list[dict] | None = None, minute_candles=None):
     """Return explicit decision journal, completed trades, and forecast scoring.
 
     The callback receives only the packet as of that completed bar. No orders.
@@ -869,7 +869,34 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     # Truncate before computing context. Existing context features are causal.
     end = config.start_index + config.bars - 1
     data = data.iloc[:end + 1].copy()
-    context = build_market_context(data)
+    market_data = data
+    market_context = build_market_context(market_data)
+    minute_mode = minute_candles is not None
+    scale = 15 if minute_mode else 1
+    step = STEP / scale
+    start = config.start_index
+    if minute_mode:
+        from fxai.research.minute_monitor import validate_watch_plan, wake_reasons, partial_m15
+        if config.dynamic_timing:
+            raise ValueError("Use either minute monitoring or legacy dynamic timing")
+        first = market_data.iloc[start]["timestamp"] + STEP - step
+        last_minute = market_data.iloc[end]["timestamp"] + STEP - step
+        data = prepare_candles(minute_candles)
+        data = data[data["timestamp"] <= last_minute].reset_index(drop=True)
+        # Keep only minutes in the original allowed M15 bars, not excluded dates.
+        data = data[data["timestamp"].dt.floor("15min").isin(market_data["timestamp"])].reset_index(drop=True)
+        start = int(data["timestamp"].searchsorted(first))
+        end = len(data)-1
+        if start < 1 or start > end or data.iloc[start]["timestamp"] != first or data.iloc[end]["timestamp"] != last_minute:
+            raise ValueError("M1 replay endpoints missing")
+        # An M15 candle is visible only after all 15 minutes have elapsed.
+        mapping = market_data["timestamp"].searchsorted(data["timestamp"] + step - STEP, side="right") - 1
+        if (mapping < 0).any():
+            raise ValueError("Missing completed M15 context")
+        context = market_context.iloc[mapping].reset_index(drop=True)
+    else:
+        mapping = np.arange(len(data))
+        context = market_context
     from fxai.research.post_exit_review import review_trade, summarize as summarize_post_exit
     from fxai.research.trader_experience_bank import retrieve_experience
     from fxai.research.wait_review import review_wait, summarize as summarize_wait, learning_packet
@@ -877,7 +904,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     reviewed_waits = set()
     post_exit_reviews = []
     reviewed_entries = set()
-    experience = Experience(data, context)
+    experience = Experience(market_data, market_context)
     cash = peak = config.initial_cash
     pos = pending = None
     trades, journal, forecasts, equity = [], [], [], []
@@ -893,7 +920,10 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                              timing_by_reason={}, last_decision_at=None)
     stopped = False
     slip = config.slippage_pips * PIP
-    last = config.start_index - 1
+    last = start - 1
+    watch_plan = None
+    last_check = None
+    monitor_checks = monitor_wakes = invalid_plans = 0
 
     def price(row, side, when):
         return float(row[f"{when}_{'bid' if side == 1 else 'ask'}"]) - side * slip
@@ -904,7 +934,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         cash += pnl
         trade = {**pos, "exit_index": i, "exit_bar": data.iloc[i]["timestamp"].isoformat(),
                  "exit_price": fill, "exit_reason": reason, "pnl_yen": pnl,
-                 "bars_held": i - pos["entry_index"] + 1,
+                 **({"execution_interval_minutes": 1, "exit_known_at": (data.iloc[i]["timestamp"]+step).isoformat()} if minute_mode else {}),
+                 "bars_held": (i - pos["entry_index"] + 1)/scale if minute_mode else i - pos["entry_index"] + 1,
                  "reflection": {"thesis_outcome": "not automatically established",
                     "realized_pips": pnl/config.units/PIP,
                     "best_completed_close_pips": pos["best_close_pips"],
@@ -922,7 +953,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         # Only completed observations before its open and the actual fill are
         # supplied, even for a close-based exit. Never use later candle prices.
         cutoff = data.iloc[i]["timestamp"]
-        available = (cutoff + STEP).isoformat()
+        available = (cutoff + step).isoformat()
         resolved = [f for f in forecasts if f["status"] == "scored"
                     and pd.Timestamp(f["known_at"]) <= cutoff]
         evidence = {
@@ -951,12 +982,12 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         journal.append({"event": "self_review", "entry_index": trade["entry_index"],
                         "exit_index": i, **trade["self_review"]})
 
-    for i in range(config.start_index, end + 1):
+    for i in range(start, end + 1):
         last = i
         row = data.iloc[i]
         bar = row["timestamp"].isoformat()
-        known_at = (row["timestamp"] + STEP).isoformat()
-        contiguous = row["timestamp"] - data.iloc[i-1]["timestamp"] == STEP
+        known_at = (row["timestamp"] + step).isoformat()
+        contiguous = row["timestamp"] - data.iloc[i-1]["timestamp"] == step
         # Orders from previous completed bar execute at next open, never its close.
         if pos and not contiguous:
             close_trade(i, price(row, pos["side"], "open"), "gap_exit")
@@ -1016,16 +1047,16 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         peak = max(peak, mark)
         if peak-mark >= config.max_drawdown_yen:
             stopped = True
-        if pos and (stopped or i == end or i-pos["entry_index"]+1 >= config.max_hold_bars):
+        if pos and (stopped or i == end or i-pos["entry_index"]+1 >= config.max_hold_bars*scale):
             # Predetermined time/session limits use a completed-bar exit proxy.
             reason = "drawdown_limit" if stopped else "replay_end" if i == end else "max_hold"
             close_trade(i, price(row, pos["side"], "close"), reason)
             mark = cash
         equity.append({"known_at": known_at, "equity_yen": mark})
-        experience.advance(i)
+        experience.advance(int(mapping[i]))
         for f in forecasts:
-            if f["status"] == "pending" and i == f["index"] + f["forecast"]["horizon_bars"]:
-                if data.iloc[i]["timestamp"] - data.iloc[f["index"]]["timestamp"] != STEP*f["forecast"]["horizon_bars"]:
+            if f["status"] == "pending" and i == f["index"] + scale*f["forecast"]["horizon_bars"]:
+                if data.iloc[i]["timestamp"] - data.iloc[f["index"]]["timestamp"] != step*scale*f["forecast"]["horizon_bars"]:
                     f["status"] = "gap"
                     continue
                 actual = (float(row["close_mid"])-f["origin_mid"])/PIP
@@ -1041,7 +1072,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             for trade in trades:
                 if trade["entry_index"] in reviewed_entries:
                     continue
-                review = review_trade(data, trade, config, i)
+                review = review_trade(data, trade, config, i, scale=scale)
                 if review is not None:
                     post_exit_reviews.append(review)
                     reviewed_entries.add(trade["entry_index"])
@@ -1050,7 +1081,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             for d in waits:
                 if d["origin_index"] in reviewed_waits:
                     continue
-                review = review_wait(data, d, config, i)
+                review = review_wait(data, d, config, i, scale=scale)
                 if review is not None:
                     wait_reviews.append(review)
                     reviewed_waits.add(d["origin_index"])
@@ -1062,6 +1093,25 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             decision_gate["budget_skipped_bars"] += 1
             continue
         timing = None
+        monitor = None
+        if minute_mode:
+            if last_check is not None and contiguous and pd.Timestamp(known_at) - pd.Timestamp(last_check["known_at"]) < pd.Timedelta(minutes=2):
+                continue
+            monitor_checks += 1
+            prior_check = last_check["index"] if last_check is not None else i-1
+            path = data.iloc[prior_check+1:i+1]
+            last_check = {"index": i, "known_at": known_at}
+            elapsed = int((pd.Timestamp(known_at)-pd.Timestamp(recent[-1]["known_at"])).total_seconds()/60) if recent else 0
+            reasons = ["initial"] if not recent else wake_reasons(watch_plan, path, recent[-1]["origin_mid"], elapsed)
+            if not contiguous:
+                reasons.append("market_gap")
+            if not reasons:
+                continue
+            monitor_wakes += 1
+            monitor = {"reasons": reasons, "elapsed_minutes": elapsed,
+                       "previous_plan": deepcopy(watch_plan),
+                       "observed_high_mid": float(path["high_mid"].max()),
+                       "observed_low_mid": float(path["low_mid"].min())}
         if config.dynamic_timing:
             prior = recent[-1]["origin_index"] if recent else None
             observed = observe(data, context, i, prior)
@@ -1075,7 +1125,9 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             if not timing["due"]:
                 continue
         if not pos:
-            if not config.dynamic_timing:
+            if minute_mode:
+                pass
+            elif not config.dynamic_timing:
                 if (i-config.start_index) % config.flat_interval:
                     continue
                 decision_gate["flat_scheduled"] += 1
@@ -1096,18 +1148,19 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         # The whole original plan is retained; recent revisions are compacted in the packet.
         position = None if not pos else {**pos, "reviews": pos["reviews"][-6:],
                     "unrealized_pips": (price(row,pos["side"],"close")-pos["entry_price"])*pos["side"]/PIP,
-                    "bars_held": i-pos["entry_index"]+1,
+                    "bars_held": (i-pos["entry_index"]+1)/scale if minute_mode else i-pos["entry_index"]+1,
                     "midpoint_move_since_original_forecast_pips": (float(row["close_mid"])-pos["original_decision"]["origin_mid"])/PIP,
-                    "bars_since_original_forecast": i-pos["original_decision"]["origin_index"]}
+                    "bars_since_original_forecast": (i-pos["original_decision"]["origin_index"])/scale if minute_mode else i-pos["original_decision"]["origin_index"]}
         scored = [f for f in forecasts if f["status"] == "scored"]
         def relation(ctx):
             return sum(ctx.get(k)==current[k] for k in KEYS)
         related_trades = sorted(trades, key=lambda t: (-relation(t["entry_context"]), -t["exit_index"]))[:4]
         similar_forecasts = sorted(scored, key=lambda f: (-relation(f["context"]), -f["index"]))[:4]
+        market_i = int(mapping[i])
         recent_bars = [{"bar": r["timestamp"].isoformat(), **{k: float(r[k]) for k in ("open_mid","high_mid","low_mid","close_mid")}}
-                       for _,r in data.iloc[max(0,i-15):i+1].iterrows()]
+                       for _,r in market_data.iloc[max(0,market_i-15):market_i+1].iterrows()]
         previous = recent[-1] if recent else None
-        feedback = forecast_feedback(data, i, forecasts, previous)
+        feedback = forecast_feedback(data, i, forecasts, previous, scale=scale)
         context_change = None
         if previous:
             old = previous["observed_context"]
@@ -1137,6 +1190,12 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                                   "max_spread_pips": config.max_spread_pips, "slippage_pips": config.slippage_pips,
                                   "max_hold_bars": config.max_hold_bars, "units": config.units},
                   "evidence_warning": "Matured midpoint observations; nonoverlapping anchors per horizon do not imply independence. Descriptive frequencies, not executable returns."}
+        if minute_mode:
+            packet["minute_monitor"] = monitor
+            packet["completed_m15_known_at"] = (market_data.iloc[market_i]["timestamp"]+STEP).isoformat()
+            packet["forming_m15"] = partial_m15(data, i)
+            packet["recent_m1"] = [{"bar": r["timestamp"].isoformat(), **{k: float(r[k]) for k in ("open_mid","high_mid","low_mid","close_mid")}}
+                                   for _, r in data.iloc[max(0,i-29):i+1].iterrows()]
         if config.post_exit_learning:
             available = [r for r in post_exit_reviews if r["status"] == "completed"]
             related = sorted(available, key=lambda r: (-relation(r["entry_context"]), -r["exit_index"]))[:3]
@@ -1167,6 +1226,14 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             if config.parent_context_guard:
                 decision = apply_parent_context_guard(decision, packet)
             decision = apply_evidence_probe(decision, packet, config)
+            if minute_mode:
+                try:
+                    watch_plan = validate_watch_plan(raw.get("watch_plan"), packet["current_mid"])
+                except ValueError as exc:
+                    invalid_plans += 1
+                    watch_plan = {"fallback": True, "max_wait_minutes": 2, "error": str(exc)}
+                decision["watch_plan"] = deepcopy(watch_plan)
+                decision["minute_monitor"] = monitor
         except Exception as exc:
             # Only our own validation messages are safe to persist. Never log
             # HTTP exception details, model response text, headers or secrets.
@@ -1232,6 +1299,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     return {"policy": POLICY, "config": asdict(config), "calls": calls, "stopped": stopped,
             "processed_through_bar": data.iloc[last]["timestamp"].isoformat(),
             "decision_gate": decision_gate,
+            **({"execution_interval_minutes": 1, "processed_through_known_at": (data.iloc[last]["timestamp"]+step).isoformat(),
+                "minute_monitor": {"checks": monitor_checks, "wakes": monitor_wakes, "invalid_plans": invalid_plans}} if minute_mode else {}),
             "post_exit_reviews": post_exit_reviews,
             "post_exit_summary": summarize_post_exit(trades, post_exit_reviews) if config.post_exit_learning else None,
             "wait_reviews": wait_reviews,

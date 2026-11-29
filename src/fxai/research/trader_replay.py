@@ -876,7 +876,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     step = STEP / scale
     start = config.start_index
     if minute_mode:
-        from fxai.research.minute_monitor import market_anomaly, partial_m15
+        from fxai.research.minute_monitor import MarketMonitor, partial_m15
+        market_monitor = MarketMonitor()
         if config.dynamic_timing:
             raise ValueError("Use either minute monitoring or legacy dynamic timing")
         first = market_data.iloc[start]["timestamp"] + STEP - step
@@ -1100,7 +1101,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             decision_gate["budget_skipped_bars"] += 1
             continue
         timing = None
-        if minute_mode and recent and not market_anomaly(data, i, recent[-1]['origin_index']):
+        wake_events = market_monitor.check(data, i) if minute_mode else []
+        if minute_mode and recent and not wake_events:
             continue
         if config.dynamic_timing:
             prior = recent[-1]["origin_index"] if recent else None
@@ -1182,6 +1184,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                   "evidence_warning": "Matured midpoint observations; nonoverlapping anchors per horizon do not imply independence. Descriptive frequencies, not executable returns."}
         if minute_mode:
             packet["completed_m15_known_at"] = (market_data.iloc[market_i]["timestamp"]+STEP).isoformat()
+            packet["market_notification"] = wake_events
             packet["forming_m15"] = partial_m15(data, i)
             packet["recent_m1"] = [{"bar": r["timestamp"].isoformat(), **{k: float(r[k]) for k in ("open_mid","high_mid","low_mid","close_mid")}}
                                    for _, r in data.iloc[max(0,i-29):i+1].iterrows()]

@@ -188,6 +188,10 @@ def main() -> int:
                         help="Deprecated no-op; evidence probes are disabled by default.")
     parser.add_argument("--split-manifest", type=Path,
                         default=ROOT / "data" / "processed" / "AUDJPY" / "research_partitions" / "manifest.json")
+    parser.add_argument("--archive-results", action="store_true",
+                        help="Refresh artifacts/trader_replay_archive after the batch completes.")
+    parser.add_argument("--archive-output-dir", type=Path,
+                        default=ROOT / "artifacts" / "trader_replay_archive")
     args = parser.parse_args()
     if args.runs <= 0 or args.workers <= 0:
         parser.error("runs and workers must be positive")
@@ -252,6 +256,13 @@ def main() -> int:
         [sys.executable, str(ROOT / "scripts" / "summarize_trader_replays.py"), "--target-units", "10000"],
         cwd=ROOT,
     )
+    archive = 0
+    if args.archive_results:
+        archive = subprocess.call(
+            [sys.executable, str(ROOT / "scripts" / "archive_trader_replay_results.py"),
+             "--output-dir", str(args.archive_output_dir)],
+            cwd=ROOT,
+        )
     print(json.dumps({
         "completed_runs": len(jobs) - failures,
         "failed_runs": failures,
@@ -270,9 +281,10 @@ def main() -> int:
             for item in sorted(results, key=lambda row: (row["data_role"], row["index"]))
         ],
         "readiness_status": readiness,
+        "archive_status": archive,
         "note": "Diverse-window experience batch finished. Check latest_live_readiness.md.",
     }, ensure_ascii=False), flush=True)
-    return 0 if failures == 0 and card == 0 and summary == 0 else 1
+    return 0 if failures == 0 and card == 0 and summary == 0 and archive == 0 else 1
 
 
 if __name__ == "__main__":

@@ -169,6 +169,8 @@ def main():
                     status = "invalid: " + str(exc)
                 line = "Watch plan (" + status + "): " + json.dumps(plan, ensure_ascii=False)
                 print(line.encode("cp932", errors="replace").decode("cp932"), flush=True)
+                review_line = "Plan review: " + json.dumps(result.payload.get("plan_review"), ensure_ascii=False)
+                print(review_line.encode("cp932", errors="replace").decode("cp932"), flush=True)
             if core is not None:
                 try:
                     core.record_decision(packet["known_at"], result.payload)

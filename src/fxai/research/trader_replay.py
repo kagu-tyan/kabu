@@ -1246,6 +1246,14 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                     watch_plan = {"fallback": True, "error": str(exc)}
                 decision["watch_plan"] = deepcopy(watch_plan)
                 decision["minute_monitor"] = monitor
+                review = raw.get("plan_review")
+                decision["plan_review"] = (
+                    {"status": review["status"], "reason": review["reason"].strip()[:1200]}
+                    if isinstance(review, dict)
+                    and review.get("status") in ("followed", "revised", "not_ready", "not_applicable")
+                    and isinstance(review.get("reason"), str) and review["reason"].strip()
+                    else None
+                )
         except Exception as exc:
             # Only our own validation messages are safe to persist. Never log
             # HTTP exception details, model response text, headers or secrets.

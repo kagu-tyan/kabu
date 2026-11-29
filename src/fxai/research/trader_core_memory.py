@@ -162,7 +162,7 @@ class CoreMemory:
                     old.append(event)
             except (OSError, ValueError, TypeError):
                 continue
-        old.sort(key=lambda x: (stamp(x["known_at"]), x.get("event_id", "")))
+        old.sort(key=lambda x: (stamp(x["known_at"]), x.get("run_id", ""), x.get("sequence", 0), x.get("event_id", "")))
         for event in old:
             self._apply(event)
         self.initial_task_count = len(self.tasks)
@@ -295,7 +295,7 @@ class CoreMemory:
             found = search_experience(self.memories, query)
             event_id = uuid4().hex
             event = {"event_id": event_id, "run_id": self.run_id, "scope": self.scope,
-                     "known_at": known_at, "evidence": pending, "assessments": assessments,
+                     "known_at": known_at, "sequence": self.calls, "evidence": pending, "assessments": assessments,
                      "updates": updates, "next_focus": short(raw.get("next_focus")),
                      "search_query": query if isinstance(query, dict) else None,
                      "search_results": found}

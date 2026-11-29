@@ -118,7 +118,7 @@ JSONのみ:
 "lesson":"得た実用的な知識と使える相場の特徴","evidence_ids":["入力のIDまたは検索結果memory_id"]}],
 "search":{"terms":["任意の検索語"],"action":"any|BUY|SELL|WAIT","outcome_label":"anyまたはラベル","limit":8},
 "next_focus":"次の判断に活かす具体的な知識"}。
-新しく確定した取引を個別に評価し、見送り・予測・退出後の値動きからも学べ。watch_planの呼び出し結果から、狙った価格やタイミング、待ち方も改善せよ。
+新しく確定した取引を個別に評価し、見送り・予測・退出後の値動きからも学べ。watch_planの呼び出し結果から、狙った価格やタイミング、待ち方も改善せよ。plan_executionでは前回の予定と実際の判断を比較し、計画変更が妥当だったかを後から確定した取引・WAIT・予測の結果と照合せよ。結果が未確定なら利益改善を断定しない。
 更新は最大4件。同じ課題は同じtask_idを使い、未解決の課題を引き継ぐ。
 statusは知識の現状を表す内部ラベル。得た知識は確度に応じて活用し、結果から修正する。"""
 
@@ -315,6 +315,11 @@ class CoreMemory:
         for d in packet.get("recent_thoughts", []):
             if d.get("known_at") in self.decisions:
                 self.decisions[d["known_at"]]["validated_action"] = d.get("action")
+                if d.get("plan_review") and (d.get("minute_monitor") or {}).get("previous_plan"):
+                    self._add_review("plan_execution", {"known_at": d["known_at"],
+                        "wake": d["minute_monitor"], "action": d.get("action"),
+                        "plan_review": d["plan_review"], "next_plan": d.get("watch_plan")},
+                        d["known_at"])
         feedback = packet.get("forecast_feedback") or {}
         self._observe(packet.get("related_closed_trades", []),
                       (packet.get("wait_learning") or {}).get("newly_available", []),
@@ -347,6 +352,11 @@ class CoreMemory:
         for d in result.get("journal", []):
             if d.get("event") == "decision" and d.get("known_at") in self.decisions:
                 self.decisions[d["known_at"]]["validated_action"] = d.get("action")
+                if d.get("plan_review") and (d.get("minute_monitor") or {}).get("previous_plan"):
+                    self._add_review("plan_execution", {"known_at": d["known_at"],
+                        "wake": d["minute_monitor"], "action": d.get("action"),
+                        "plan_review": d["plan_review"], "next_plan": d.get("watch_plan")},
+                        d["known_at"])
                 d["core_application"] = self.decisions[d["known_at"]]
         self._observe(result.get("trades", []), result.get("wait_reviews", []),
                       [r for r in result.get("forecasts", []) if r.get("status") == "scored"],

@@ -104,30 +104,28 @@ def search_experience(memories, query):
     return [r for _, _, r in ranked[:limit]]
 
 
-LEARN_PROMPT = """あなたは今まで取引してきたトレーダー自身の学習回路。
-目的は利益を持続的に改善すること。現在の改善課題と事実を読み、自分の問題を発見し、
-改善仮説を考え、実践された方法の効果を評価して、次の実践に引き継げ。
-売買指令・固定ルールを出す役割ではない。勝敗だけで改善を判定せず、方向予測、
-エントリー、保有、退出など何が実際に改善したかと未解決点を区別する。
-比較シミュレーションと実行損益を混同しない。side-signed pipsの正はその方向に有利。
-実践の申告と実際の執行は別。証拠不足は未判定とし、利益や改善を捏造しない。
-検索したい経験は自分で指定する。検索結果は次の判断および次回の学習に渡る。
+LEARN_PROMPT = """あなたは利益を積み重ねるトレーダー自身の学習回路。
+成功から勝ち方を学び、失敗から改善方法を学べ。過去の経験から使える知識を獲得し、現在の相場で活用せよ。
+方向、値幅、入る位置、保有、退出の何が利益や損失につながったかを考え、次の判断で使える具体的な知識に変えよ。
+似た相場の成功と失敗の違いを知りたいときは、自分で経験を検索せよ。検索結果は次の判断と学習に渡る。
+結果を受けて知識を更新し続けよ。記録や比較を目的にせず、得た知識と次にどう活かすかを優先する。
+実行損益と代替行動の結果は区別する。side-signed pipsの正はその方向に有利。未確定の結果や未来の情報は使わない。
 JSONのみ:
-{"assessments":[{"evidence_id":"入力のID","task_ids":["既存ID"],"applied":"実際の適用/非適用",
-"evaluation":"改善/悪化/未判定の理由","next_step":"次に検証すること"}],
-"updates":[{"task_id":"既存IDまたは短い新規ID","issue":"自己認識",
-"hypothesis":"改善方法","test":"効果の検証方法","status":"testing|supported|revising|retired",
-"lesson":"現時点の知識と適用条件","evidence_ids":["入力のIDまたは検索結果memory_id"]}],
+{"assessments":[{"evidence_id":"入力のID","task_ids":["既存ID"],"applied":"実際に活かした知識",
+"evaluation":"成功・失敗の原因と得た知識","next_step":"次の判断でどう改善するか"}],
+"updates":[{"task_id":"既存IDまたは短い新規ID","issue":"自分の弱点",
+"hypothesis":"具体的な改善方法","test":"次の実践で確認する点","status":"testing|supported|revising|retired",
+"lesson":"得た実用的な知識と使える相場の特徴","evidence_ids":["入力のIDまたは検索結果memory_id"]}],
 "search":{"terms":["任意の検索語"],"action":"any|BUY|SELL|WAIT","outcome_label":"anyまたはラベル","limit":8},
-"next_focus":"次の判断で意識すること"}。
-各新規確定取引を個別にassessmentsで評価する。WAIT・予測・退出後の検証も活用する。
-更新は最大4件。既存課題の更新は同じtask_idを使う。証拠のない新規仮説はtestingとする。
-単発の結果で普遍的な知識と断定しない。未解決課題を引き継ぐ。"""
+"next_focus":"次の判断に活かす具体的な知識"}。
+新しく確定した取引を個別に評価し、見送り・予測・退出後の値動きからも学べ。
+更新は最大4件。同じ課題は同じtask_idを使い、未解決の課題を引き継ぐ。
+statusは知識の現状を表す内部ラベル。得た知識は確度に応じて活用し、結果から修正する。"""
 
 
-DECISION_GUIDANCE = """core_memoryは自分で得た改善仮説と検証履歴であり、売買条件ではない。
-現在相場に適用できる課題を自分で選び、判断に活かす。適用不要ならその理由を考える。
-通常の取引JSONに任意で core_application={"task_ids":["ID"],"method":"今回どう実践するか/非適用の理由"}
+DECISION_GUIDANCE = """core_memoryは自分が経験から得た知識と改善方法であり、固定の売買条件ではない。
+今の相場に役立つ知識を自分で選び、売買判断に活かせ。
+通常の取引JSONに任意で core_application={"task_ids":["ID"],"method":"今回活かした知識と具体的な使い方"}
 および core_search={"terms":["検索語"],"action":"any","outcome_label":"any","limit":8} を追加できる。
 検索は次の判断で利用できる。取引の正規フィールドと制約はそのまま守る。"""
 

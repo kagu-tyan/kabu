@@ -1105,7 +1105,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         timing = None
         monitor = None
         if minute_mode:
-            if last_check is not None and contiguous and pd.Timestamp(known_at) - pd.Timestamp(last_check["known_at"]) < pd.Timedelta(minutes=2):
+            if last_check is not None and contiguous and pd.Timestamp(known_at) - pd.Timestamp(last_check["known_at"]) < pd.Timedelta(minutes=1):
                 continue
             monitor_checks += 1
             prior_check = last_check["index"] if last_check is not None else i-1
@@ -1116,8 +1116,6 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             reasons = ["initial"] if not recent else wake_reasons(watch_plan, path, recent[-1]["origin_mid"], elapsed)
             if len(trades) > previous_closed:
                 reasons.append("position_closed")
-            if not contiguous:
-                reasons.append("market_gap")
             if not reasons:
                 continue
             monitor = {"reasons": reasons, "elapsed_minutes": elapsed,
@@ -1245,7 +1243,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                     watch_plan = validate_watch_plan(raw.get("watch_plan"), packet["current_mid"])
                 except ValueError as exc:
                     invalid_plans += 1
-                    watch_plan = {"fallback": True, "max_wait_minutes": 2, "error": str(exc)}
+                    watch_plan = {"fallback": True, "error": str(exc)}
                 decision["watch_plan"] = deepcopy(watch_plan)
                 decision["minute_monitor"] = monitor
         except Exception as exc:

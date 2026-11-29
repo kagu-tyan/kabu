@@ -11,28 +11,27 @@ WARNING = ("Retrospective single-trade diagnostics, not an executable strategy o
            "No lesson is available before all specified candles have closed.")
 
 
-def maturity_index(trade, *, scale=1):
+def maturity_index(trade):
     original = trade["original_decision"]
-    return max(trade["exit_index"] + max(WINDOWS)*scale,
-               original["origin_index"] + original["forecast"]["horizon_bars"]*scale)
+    return max(trade["exit_index"] + max(WINDOWS),
+               original["origin_index"] + original["forecast"]["horizon_bars"])
 
 
-def review_trade(data, trade, config, as_of_index, *, scale=1):
+def review_trade(data, trade, config, as_of_index):
     """Only read through the fixed maturity index, never through a future candle."""
-    step = STEP / scale
-    maturity = maturity_index(trade, scale=scale)
+    maturity = maturity_index(trade)
     if as_of_index < maturity or maturity >= len(data):
         return None
     original = trade["original_decision"]
     origin, entry, exit_i = original["origin_index"], trade["entry_index"], trade["exit_index"]
-    horizon = origin + original["forecast"]["horizon_bars"]*scale
+    horizon = origin + original["forecast"]["horizon_bars"]
     if not 0 <= origin < entry <= exit_i <= maturity or entry != origin + 1:
         raise ValueError("Invalid trade indices")
-    stamp = data.iloc[maturity]["timestamp"] + step
+    stamp = data.iloc[maturity]["timestamp"] + STEP
     record = {"policy": POLICY, "known_at": stamp.isoformat(), "entry_index": entry,
               "exit_index": exit_i, "entry_context": trade["entry_context"],
               "side": trade["side"], "exit_reason": trade["exit_reason"]}
-    if not data["timestamp"].iloc[origin:maturity+1].diff().iloc[1:].eq(step).all():
+    if not data["timestamp"].iloc[origin:maturity+1].diff().iloc[1:].eq(STEP).all():
         return {**record, "status": "gap"}
     side = trade["side"]
     quote = "bid" if side == 1 else "ask"
@@ -47,7 +46,7 @@ def review_trade(data, trade, config, as_of_index, *, scale=1):
 
     windows = {}
     for n in WINDOWS:
-        path = data.iloc[exit_i+1:exit_i+n*scale+1]
+        path = data.iloc[exit_i+1:exit_i+n+1]
         best = path[f"{'high' if side == 1 else 'low'}_{quote}"]
         worst = path[f"{'low' if side == 1 else 'high'}_{quote}"]
         windows[str(n)] = {
@@ -61,7 +60,7 @@ def review_trade(data, trade, config, as_of_index, *, scale=1):
     # from entry, so a stop touched earlier cannot be resurrected after exit.
     if exit_i <= horizon and trade["exit_reason"] in ("hard_stop", "review_exit"):
         stop = trade["initial_stop"]
-        target = min(horizon, entry + config.max_hold_bars*scale - 1)
+        target = min(horizon, entry + config.max_hold_bars - 1)
         if exit_i <= target:
             fill = None
             for j in range(entry, target+1):

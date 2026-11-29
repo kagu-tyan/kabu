@@ -131,11 +131,12 @@ def partial_m15(data, index):
 
 
 class MarketMonitor:
-    """Three wake events only. Range state is held in memory, never persisted."""
+    """Market wake events only. Range state is held in memory, never persisted."""
 
     def __init__(self):
         self.bounds = None
         self.range_reset_index = -1
+        self.edge_touched = {"upper": False, "lower": False}
 
     def check(self, data, index):
         row = data.iloc[index]
@@ -144,6 +145,7 @@ class MarketMonitor:
             previous = data.iloc[index-1]
             if row["timestamp"] - previous["timestamp"] != pd.Timedelta(minutes=1):
                 self.bounds = None
+                self.edge_touched = {"upper": False, "lower": False}
                 self.range_reset_index = index
                 return events
         if float(row["high_mid"] - row["low_mid"]) >= 0.08 - 1e-9:
@@ -155,7 +157,19 @@ class MarketMonitor:
                 events.append({"event": "range_breakout", "lower": low, "upper": high,
                                "direction": "up" if close > high else "down"})
                 self.bounds = None
+                self.edge_touched = {"upper": False, "lower": False}
                 self.range_reset_index = index
+            else:
+                # Notify once per visit; rearm after a 2-pip retreat.
+                for side, level, touched, retreated in (
+                    ("upper", high, float(row["high_mid"]) >= high - 1e-9, float(row["high_mid"]) <= high - 0.02 + 1e-9),
+                    ("lower", low, float(row["low_mid"]) <= low + 1e-9, float(row["low_mid"]) >= low + 0.02 - 1e-9),
+                ):
+                    if retreated:
+                        self.edge_touched[side] = False
+                    if touched and not self.edge_touched[side]:
+                        events.append({"event": "range_edge_reached", "side": side, "level": level, "lower": low, "upper": high})
+                        self.edge_touched[side] = True
             return events
         # Initial heuristic: 30 completed minutes, 5–20 pip band,
         # repeated alternating visits to both outer quarters of the band.
@@ -176,5 +190,7 @@ class MarketMonitor:
                 visits.append(side)
         if len(visits) >= 4:
             self.bounds = (low, high)
+            self.edge_touched = {"upper": float(row["high_mid"]) >= high - 1e-9,
+                                 "lower": float(row["low_mid"]) <= low + 1e-9}
             events.append({"event": "range_formed", "lower": low, "upper": high})
         return events

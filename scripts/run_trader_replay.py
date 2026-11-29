@@ -4,7 +4,6 @@ import argparse
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
 import sys
 
@@ -25,7 +24,6 @@ def main():
     p.add_argument("--latest", action="store_true", help="Use the latest complete window in the chosen partition.")
     p.add_argument("--data-role", choices=("research","selection"), default="research")
     p.add_argument("--dynamic-timing", action="store_true", help="Opt into bounded event-driven flat reviews.")
-    p.add_argument("--minute-monitor", action="store_true", help="Use cached M1 execution and AI-owned one-minute monitoring.")
     p.add_argument("--wait-learning", action="store_true", help="Recall matured WAIT shadows; no additional API calls.")
     p.add_argument("--post-exit-learning", action="store_true", help="Recall matured post-exit diagnostics; no additional API calls.")
     p.add_argument("--active-opportunity", action="store_true", help="Ask the model to evaluate opportunity cost before choosing WAIT.")
@@ -50,11 +48,7 @@ def main():
     p.add_argument("--use-llm", action="store_true", help="Explicitly enable paid LLM calls; otherwise deterministic smoke.")
     p.add_argument("--disable-experience-bank", action="store_true",
                    help="Do not recall saved trader_replays as prior simulated experience.")
-    p.add_argument("--disable-core-memory", action="store_true", help="Run the original trader without the new learning circuit.")
     a = p.parse_args()
-    minute_monitor = a.minute_monitor or os.environ.get("FXAI_MINUTE_MONITOR") == "1"
-    if minute_monitor and a.dynamic_timing:
-        p.error("Minute monitoring replaces legacy dynamic timing")
     if not 1 <= a.max_api_calls <= 100 or not 1 <= a.bars <= 2000:
         p.error("Require 1..100 calls and 1..2000 bars per run")
     if a.units <= 0 or a.initial_cash <= 0 or a.max_drawdown_yen <= 0 or a.max_risk_pips <= 0:
@@ -91,20 +85,9 @@ def main():
                           dynamic_timing=a.dynamic_timing,
                           evidence_probe_trading=a.evidence_probe_trading,
                           winning_playbook_only=a.winning_playbook_only)
-    minute_candles = None
-    if minute_monitor:
-        from fxai.research.minute_monitor import load_cached_minutes
-        first = data.iloc[config.start_index]["timestamp"]
-        end = data.iloc[config.start_index + config.bars - 1]["timestamp"] + STEP
-        # Four hours of preceding minute prices for forecast feedback. Read only
-        # dates actually represented by the selected M15 history.
-        from_time = max(data.iloc[0]["timestamp"], first - pd.Timedelta(hours=4))
-        minute_candles = load_cached_minutes(from_time, end)
-        print(f"M1 monitor: {len(minute_candles)} cached minutes; one-minute checks; no API for monitoring", flush=True)
     usage = []
     model_settings = None
     reflect = None
-    core = None
     out = ROOT / "research" / ("trader_replays" if a.use_llm else "trader_replay_smoke")
     experience_memories = [] if a.disable_experience_bank else load_experience_bank(ROOT / "research" / "trader_replays")
     if a.use_llm:
@@ -116,9 +99,6 @@ def main():
                           "timeout_seconds": llm.timeout_seconds}
         print(f"Requested model: {llm.model}; fixed horizon: {a.forecast_horizon}; reasoning: {a.reasoning_effort}", flush=True)
         prompt = SYSTEM_PROMPT
-        if minute_monitor:
-            from fxai.research.minute_monitor import MONITOR_PROMPT
-            prompt += "\n" + MONITOR_PROMPT
         if a.active_opportunity:
             prompt += "\n" + ACTIVE_OPPORTUNITY_PROMPT
         if a.wait_learning:
@@ -127,29 +107,7 @@ def main():
         if a.dynamic_timing:
             from fxai.research.decision_timing import TIMING_PROMPT
             prompt += "\n" + TIMING_PROMPT
-        if not a.disable_core_memory and os.environ.get("FXAI_DISABLE_CORE_MEMORY") != "1":
-            from fxai.research.trader_core_memory import CoreMemory, causal_bank
-            cutoff = (data.iloc[config.start_index]["timestamp"] + STEP).isoformat()
-            selection_digest = file_sha256(paths["selection_candles"])
-            experience_memories = causal_bank(experience_memories, ROOT / "research" / "trader_replays", cutoff,
-                                              research_digest=research_digest, selection_digest=selection_digest)
-            def learn(learning_prompt, payload):
-                response = generate_json_with_usage(learning_prompt, json.dumps(payload, ensure_ascii=False, allow_nan=False), llm)
-                usage.append({"purpose": "core_learning", "model": response.model, "usage": response.usage})
-                return response.payload
-            core = CoreMemory(ROOT / "research" / "trader_core_memory", cutoff, experience_memories, learn,
-                              scope=f"AUDJPY:{research_digest}:{selection_digest}:{llm.model}:bank={not a.disable_experience_bank}",
-                              max_calls=a.max_api_calls + 1)
-            print(f"Core memory: {core.initial_task_count} tasks, {len(experience_memories)} causal experiences; learning budget {core.max_calls}", flush=True)
         def decide(packet):
-            if minute_monitor:
-                monitor = packet.get("minute_monitor") or {}
-                print("Wake " + str(packet["known_at"]) + ": " + json.dumps(monitor, ensure_ascii=True), flush=True)
-            if core is not None:
-                try:
-                    packet = core.prepare(packet)
-                except Exception as exc:
-                    core.errors.append({"known_at": packet.get("known_at"), "stage": "prepare", "error_type": type(exc).__name__})
             result = generate_json_with_usage(prompt, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
             usage.append({"purpose": "decision", "model": result.model, "usage": result.usage})
             count = sum(u["purpose"] == "decision" for u in usage)
@@ -158,24 +116,6 @@ def main():
                        f"{action} @ mid {packet['current_mid']:.3f} "
                        f"(spread {packet['spread_pips']:.1f}p)")
             print(message.encode("cp932", errors="replace").decode("cp932"), flush=True)
-            if minute_monitor:
-                from fxai.research.minute_monitor import validate_watch_plan
-                raw_plan = result.payload.get("watch_plan")
-                try:
-                    plan = validate_watch_plan(raw_plan, packet["current_mid"])
-                    status = "valid"
-                except ValueError as exc:
-                    plan = raw_plan
-                    status = "invalid: " + str(exc)
-                line = "Watch plan (" + status + "): " + json.dumps(plan, ensure_ascii=False)
-                print(line.encode("cp932", errors="replace").decode("cp932"), flush=True)
-                review_line = "Plan review: " + json.dumps(result.payload.get("plan_review"), ensure_ascii=False)
-                print(review_line.encode("cp932", errors="replace").decode("cp932"), flush=True)
-            if core is not None:
-                try:
-                    core.record_decision(packet["known_at"], result.payload)
-                except Exception as exc:
-                    core.errors.append({"known_at": packet.get("known_at"), "stage": "record_decision", "error_type": type(exc).__name__})
             return result.payload
         if a.max_reflection_calls:
             def reflect(packet):
@@ -185,21 +125,8 @@ def main():
                 usage.append({"purpose": "reflection", "model": result.model, "usage": result.usage})
                 return result.payload
     else:
-        def decide(packet):
-            raw = smoke_decision(packet)
-            if minute_monitor:
-                mid = packet["current_mid"]
-                raw["watch_plan"] = {"above_price": mid+.05, "below_price": mid-.05, "above_reason": "Smoke", "below_reason": "Smoke", "reason": "Smoke"}
-            return raw
-    result = replay(data, decide, config, reflect=reflect, experience_memories=experience_memories, minute_candles=minute_candles)
-    if core is not None:
-        try:
-            result["core_memory"] = core.finish(result)
-        except Exception as exc:
-            result["core_memory"] = {"enabled": True, "run_id": core.run_id, "errors": core.errors + [{"stage": "finish", "error_type": type(exc).__name__}], "learning_history": core.history, "applications": list(core.decisions.values())}
-        print(f"Core learning: {core.calls}/{core.max_calls} requests, {len(core.tasks)} tasks, {len(core.errors)} errors", flush=True)
-    else:
-        result["core_memory"] = {"enabled": False}
+        decide = smoke_decision
+    result = replay(data, decide, config, reflect=reflect, experience_memories=experience_memories)
     result.update(data_role=a.data_role, research_candles_sha256=research_digest,
                   replay_candles_sha256=file_sha256(source), partition_start_index=a.start_index,
                   partition_offset=offset, source=str(source), mode="llm" if a.use_llm else "smoke", llm_usage=usage,
@@ -222,8 +149,6 @@ def main():
     print(json.dumps(result["metrics"], indent=2))
     print("Forecast comparison (same scored observations):")
     print(json.dumps(result["forecast_comparison"]["overall"], indent=2))
-    if minute_monitor:
-        print("Minute monitoring:", json.dumps(result["minute_monitor"]), flush=True)
     print("Decision gate diagnostics:")
     print(json.dumps(result["decision_gate"], indent=2))
     if result["calls"] == 0:

@@ -1,6 +1,7 @@
 """Run a bounded chronological simulation; research or selection, never final."""
 from __future__ import annotations
 import argparse
+import os
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
@@ -85,6 +86,12 @@ def main():
                           dynamic_timing=a.dynamic_timing,
                           evidence_probe_trading=a.evidence_probe_trading,
                           winning_playbook_only=a.winning_playbook_only)
+    minute_candles = None
+    if os.environ.get("FXAI_MINUTE_MONITOR") == "1":
+        from fxai.research.minute_monitor import load_cached_minutes
+        start_time = data.iloc[config.start_index]["timestamp"]
+        end_time = data.iloc[config.start_index + config.bars - 1]["timestamp"] + STEP
+        minute_candles = load_cached_minutes(start_time - pd.Timedelta(hours=4), end_time)
     usage = []
     model_settings = None
     reflect = None
@@ -126,7 +133,7 @@ def main():
                 return result.payload
     else:
         decide = smoke_decision
-    result = replay(data, decide, config, reflect=reflect, experience_memories=experience_memories)
+    result = replay(data, decide, config, reflect=reflect, experience_memories=experience_memories, minute_candles=minute_candles)
     result.update(data_role=a.data_role, research_candles_sha256=research_digest,
                   replay_candles_sha256=file_sha256(source), partition_start_index=a.start_index,
                   partition_offset=offset, source=str(source), mode="llm" if a.use_llm else "smoke", llm_usage=usage,

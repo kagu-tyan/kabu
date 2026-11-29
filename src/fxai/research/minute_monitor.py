@@ -128,3 +128,32 @@ def partial_m15(data, index):
             "minutes_observed": len(path), "minutes_elapsed": int((known-opening).total_seconds()/60),
             "open_mid": float(path.iloc[0]["open_mid"]), "high_mid": float(path["high_mid"].max()),
             "low_mid": float(path["low_mid"].min()), "close_mid": float(path.iloc[-1]["close_mid"])}
+
+
+def market_anomaly(data, index, last_wake):
+    """Detect unusual movement from closed M1 quotes; no direction or order signal."""
+    import numpy as np
+    if index <= last_wake or index < 61:
+        return False
+    # Compare each current window with preceding, non-overlapping-in-time history.
+    # Do not repeatedly trigger on movement already seen at the last AI decision.
+    for n in (1, 5, 15):
+        if index - last_wake < n or index < 60 + n:
+            continue
+        start = index - n
+        history = data.iloc[start-60:start+1]
+        current = data.iloc[start:index+1]
+        if (current["timestamp"].diff().dropna() != pd.Timedelta(minutes=1)).any():
+            continue
+        ranges = (history["high_mid"] - history["low_mid"]).to_numpy()
+        typical = float(np.median(ranges))
+        if not math.isfinite(typical):
+            continue
+        threshold = max(0.03, 3.0 * typical * math.sqrt(n))
+        anchor = float(current.iloc[0]["close_mid"])
+        observed = current.iloc[1:]
+        movement = max(float(observed["high_mid"].max())-anchor,
+                       anchor-float(observed["low_mid"].min()))
+        if movement >= threshold:
+            return True
+    return False

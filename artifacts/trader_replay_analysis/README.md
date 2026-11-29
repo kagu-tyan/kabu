@@ -3,9 +3,12 @@
 This directory contains non-compressed JSON summaries for reviewing recent
 `trader_replay` runs through GitHub.
 
-`latest_6.json` is generated from the newest replay JSON files under
-`research/trader_replays`. It keeps the AI decision text and learning updates,
-but omits large repeated market packet data.
+`latest_6_manifest.json` lists the newest replay analysis files generated from
+`research/trader_replays`.
+
+Each replay is written as one non-compressed JSON file under `runs/`. The files
+keep the AI decision text, market reads, and learning updates, but omit large
+repeated market packet data.
 
 Refresh manually:
 

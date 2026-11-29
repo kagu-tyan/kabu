@@ -1,4 +1,4 @@
-"""Export compact, uncompressed trader replay analysis JSON.
+"""Export compact, uncompressed trader replay analysis JSON files.
 
 This keeps the model's original reasoning and learning text while removing
 large repeated packet data. It does not run models and does not change trading
@@ -230,16 +230,37 @@ def summarize_replay(path: Path) -> dict:
 
 def export_latest(input_dir: Path, output_dir: Path, *, limit: int) -> Path:
     paths = sorted(input_dir.glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)[:limit]
-    output = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "source_dir": input_dir.relative_to(ROOT).as_posix() if input_dir.is_relative_to(ROOT) else str(input_dir),
-        "limit": limit,
-        "files": [path.name for path in paths],
-        "runs": [summarize_replay(path) for path in paths],
-    }
     output_dir.mkdir(parents=True, exist_ok=True)
-    path = output_dir / f"latest_{limit}.json"
-    path.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")
+    runs_dir = output_dir / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+
+    generated_at = datetime.now(timezone.utc).isoformat()
+    source_dir = input_dir.relative_to(ROOT).as_posix() if input_dir.is_relative_to(ROOT) else str(input_dir)
+    files = []
+    for source_path in paths:
+        run = summarize_replay(source_path)
+        analysis_path = runs_dir / f"{source_path.stem}.analysis.json"
+        analysis_path.write_text(json.dumps(run, ensure_ascii=False, indent=2), encoding="utf-8")
+        files.append({
+            "source_file": source_path.name,
+            "analysis_file": analysis_path.relative_to(output_dir).as_posix(),
+            "bytes": analysis_path.stat().st_size,
+            "metrics": run.get("metrics"),
+            "calls": run.get("calls"),
+            "trades": len(run.get("trades") or []),
+            "decisions": len(run.get("decisions") or []),
+            "api_calls": len(run.get("api_calls") or []),
+        })
+
+    manifest = {
+        "generated_at": generated_at,
+        "source_dir": source_dir,
+        "limit": limit,
+        "format": "one_file_per_replay",
+        "files": files,
+    }
+    path = output_dir / f"latest_{limit}_manifest.json"
+    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 
 

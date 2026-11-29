@@ -1,0 +1,110 @@
+{
+  "generated_at": "2026-11-29T03:54:01.755609+00:00",
+  "source_dir": "research/trader_replays",
+  "limit": 6,
+  "format": "one_file_per_replay",
+  "files": [
+    {
+      "source_file": "20261129T024706191661Z.json",
+      "analysis_file": "runs/20261129T024706191661Z.analysis.json",
+      "bytes": 349215,
+      "metrics": {
+        "trades": 8,
+        "pnl_yen": -5339.999999999636,
+        "max_close_drawdown_yen": -8089.99999999984,
+        "scored_forecasts": 17,
+        "mean_brier": 0.6897176470588234,
+        "mean_absolute_error_pips": 29.541176470588194
+      },
+      "calls": 22,
+      "trades": 8,
+      "decisions": 22,
+      "api_calls": 22
+    },
+    {
+      "source_file": "20261129T023945879931Z.json",
+      "analysis_file": "runs/20261129T023945879931Z.analysis.json",
+      "bytes": 349279,
+      "metrics": {
+        "trades": 5,
+        "pnl_yen": -799.9999999995489,
+        "max_close_drawdown_yen": -3429.999999999607,
+        "scored_forecasts": 21,
+        "mean_brier": 0.6846761904761904,
+        "mean_absolute_error_pips": 11.621428571428613
+      },
+      "calls": 23,
+      "trades": 5,
+      "decisions": 23,
+      "api_calls": 23
+    },
+    {
+      "source_file": "20261129T023819027765Z.json",
+      "analysis_file": "runs/20261129T023819027765Z.analysis.json",
+      "bytes": 415823,
+      "metrics": {
+        "trades": 8,
+        "pnl_yen": -7069.999999999214,
+        "max_close_drawdown_yen": -7649.999999999578,
+        "scored_forecasts": 23,
+        "mean_brier": 0.682878260869565,
+        "mean_absolute_error_pips": 8.699999999999957
+      },
+      "calls": 27,
+      "trades": 8,
+      "decisions": 27,
+      "api_calls": 27
+    },
+    {
+      "source_file": "20261129T023054553242Z.json",
+      "analysis_file": "runs/20261129T023054553242Z.analysis.json",
+      "bytes": 252381,
+      "metrics": {
+        "trades": 3,
+        "pnl_yen": -2049.9999999996944,
+        "max_close_drawdown_yen": -2049.9999999996944,
+        "scored_forecasts": 14,
+        "mean_brier": 0.697242857142857,
+        "mean_absolute_error_pips": 4.542857142857043
+      },
+      "calls": 16,
+      "trades": 3,
+      "decisions": 16,
+      "api_calls": 16
+    },
+    {
+      "source_file": "20261129T022717244084Z.json",
+      "analysis_file": "runs/20261129T022717244084Z.analysis.json",
+      "bytes": 391501,
+      "metrics": {
+        "trades": 6,
+        "pnl_yen": -369.9999999994907,
+        "max_close_drawdown_yen": -2979.999999999738,
+        "scored_forecasts": 21,
+        "mean_brier": 0.7512952380952381,
+        "mean_absolute_error_pips": 13.68809523809543
+      },
+      "calls": 25,
+      "trades": 6,
+      "decisions": 25,
+      "api_calls": 25
+    },
+    {
+      "source_file": "20261129T022530845978Z.json",
+      "analysis_file": "runs/20261129T022530845978Z.analysis.json",
+      "bytes": 286198,
+      "metrics": {
+        "trades": 3,
+        "pnl_yen": -1070.0,
+        "max_close_drawdown_yen": -2170.000000000131,
+        "scored_forecasts": 17,
+        "mean_brier": 0.7186470588235293,
+        "mean_absolute_error_pips": 13.102941176470756
+      },
+      "calls": 19,
+      "trades": 3,
+      "decisions": 19,
+      "api_calls": 19
+    }
+  ]
+}

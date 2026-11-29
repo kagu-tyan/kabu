@@ -10,10 +10,11 @@ horizon_barsは引き続き15分足の本数（8なら120分）。
 全ての判断（BUY/SELL/WAIT/HOLD/EXIT）で次の監視計画watch_planを必ず返す。
 watch_plan={"above_price":現在価格より上の注目価格,"above_reason":"その理由",
 "below_price":現在価格より下の注目価格,"below_reason":"その理由",
-"move_pips":最後の判断から何pips動けば再確認するか（正の数）,
-"max_wait_minutes":何も起きなくても再確認するまでの分数（2〜60の整数）,
-"reason":"何を待ち、次の判断で何を見たいか"}。
-注目価格はあなた自身が相場から選ぶ。監視は2分おきに行い、価格への到達、値幅または期限で再びあなたを呼ぶ。
+ "reason":"何を待ち、次の判断で何を見たいか"}。
+上下の価格は自分で選ぶ。片側だけ待つ場合は不要な側の価格と理由をnullにしてよい。少なくとも片側は指定する。
+ポジションなしでは買い・売りを検討したい価格まで眠る。途中の値動きや時間経過では起きない。
+保有中は利益側・逆行側の再判断価格を相場に応じて選ぶ。緊急保護ストップは別に維持する。
+Pythonは1分おきに監視し、指定価格への到達時だけあなたを呼ぶ（保護ストップ等で決済された場合も通知する）。
 条件到達は売買注文ではない。その時点の相場を読み直して自分で判断する。
 前回の監視計画と呼び出し理由から、待ち方やエントリーの改善も学べ。"""
 
@@ -50,26 +51,30 @@ def load_cached_minutes(start, end):
 
 
 def validate_watch_plan(raw, current_mid):
-    """Require useful explicit price levels, movement and a time limit."""
+    """Require at least one explicit price trigger; no timer or movement trigger."""
     if not isinstance(raw, dict):
         raise ValueError("watch_plan required")
     result = {}
-    for key in ("above_price", "below_price", "move_pips"):
+    for key, reason_key, above in (("above_price", "above_reason", True), ("below_price", "below_reason", False)):
         value = raw.get(key)
+        if value is None:
+            result[key] = result[reason_key] = None
+            continue
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
             raise ValueError("Invalid watch_plan " + key)
+        if (above and value <= current_mid) or (not above and value >= current_mid):
+            raise ValueError("Watch price must be on correct side of midpoint")
         result[key] = float(value)
-    if not result["below_price"] < current_mid < result["above_price"]:
-        raise ValueError("Watch levels must bracket current midpoint")
-    delay = raw.get("max_wait_minutes")
-    if type(delay) is not int or not 2 <= delay <= 60:
-        raise ValueError("Invalid watch_plan max_wait_minutes")
-    result["max_wait_minutes"] = delay
-    for key in ("above_reason", "below_reason", "reason"):
-        value = raw.get(key)
-        if not isinstance(value, str) or not 1 <= len(value.strip()) <= 600:
-            raise ValueError("Invalid watch_plan " + key)
-        result[key] = value.strip()
+        reason = raw.get(reason_key)
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 600:
+            raise ValueError("Invalid watch_plan " + reason_key)
+        result[reason_key] = reason.strip()
+    if result["above_price"] is None and result["below_price"] is None:
+        raise ValueError("At least one watch price required")
+    reason = raw.get("reason")
+    if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 600:
+        raise ValueError("Invalid watch_plan reason")
+    result["reason"] = reason.strip()
     return result
 
 
@@ -82,14 +87,10 @@ def wake_reasons(plan, path, anchor_mid, elapsed_minutes):
     high, low = float(path["high_mid"].max()), float(path["low_mid"].min())
     # M1 midpoint highs/lows are quote-extrema approximations, not tick fills.
     reasons = []
-    if high >= plan["above_price"]:
+    if plan.get("above_price") is not None and high >= plan["above_price"]:
         reasons.append("above_price")
-    if low <= plan["below_price"]:
+    if plan.get("below_price") is not None and low <= plan["below_price"]:
         reasons.append("below_price")
-    if max(abs(high-anchor_mid), abs(low-anchor_mid)) / .01 >= plan["move_pips"]:
-        reasons.append("move_pips")
-    if elapsed_minutes >= plan["max_wait_minutes"]:
-        reasons.append("deadline")
     return reasons
 
 

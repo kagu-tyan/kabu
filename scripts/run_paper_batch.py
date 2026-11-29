@@ -94,6 +94,8 @@ def _run_one(job: dict, args: argparse.Namespace, env: dict[str, str], data_role
         "--no-card",
         "--no-readiness",
     ]
+    if args.minute_monitor:
+        command.append("--minute-monitor")
     if args.max_risk_pips is not None:
         command.extend(["--max-risk-pips", str(args.max_risk_pips)])
     if args.winning_only and not args.no_winning_only:
@@ -162,6 +164,7 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=3, help="Parallel windows. 1 = sequential.")
     parser.add_argument("--data-role", choices=("research", "selection", "both"), default="selection")
     parser.add_argument("--bars", type=int, default=48)
+    parser.add_argument("--minute-monitor", action="store_true", help="Enable cached M1 execution and two-minute AI wake monitoring.")
     parser.add_argument("--max-api-calls", type=int, default=8)
     parser.add_argument("--max-reflection-calls", type=int, default=0)
     parser.add_argument("--max-risk-pips", type=float, default=None,

@@ -1243,6 +1243,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         decision.update(known_at=known_at, observed_context=current, origin_mid=float(row["close_mid"]), origin_index=i)
         benchmarks = forecast_benchmarks(packet["market_experience"], decision["forecast"]["horizon_bars"])
         journal.append({"event": "decision", **decision, "forecast_feedback": feedback,
+                        **({"wake_reasons": wake_events if recent else [{"event": "initial_start"}, *wake_events]} if minute_mode else {}),
                         "context_change": context_change, "forecast_benchmarks": benchmarks,
                         "location_playbook": packet["location_playbook"],
                         "past_trader_experience": packet["past_trader_experience"],

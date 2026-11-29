@@ -25,7 +25,7 @@ def main():
     p.add_argument("--latest", action="store_true", help="Use the latest complete window in the chosen partition.")
     p.add_argument("--data-role", choices=("research","selection"), default="research")
     p.add_argument("--dynamic-timing", action="store_true", help="Opt into bounded event-driven flat reviews.")
-    p.add_argument("--minute-monitor", action="store_true", help="Use cached M1 execution and AI-owned two-minute monitoring.")
+    p.add_argument("--minute-monitor", action="store_true", help="Use cached M1 execution and AI-owned one-minute monitoring.")
     p.add_argument("--wait-learning", action="store_true", help="Recall matured WAIT shadows; no additional API calls.")
     p.add_argument("--post-exit-learning", action="store_true", help="Recall matured post-exit diagnostics; no additional API calls.")
     p.add_argument("--active-opportunity", action="store_true", help="Ask the model to evaluate opportunity cost before choosing WAIT.")
@@ -100,7 +100,7 @@ def main():
         # dates actually represented by the selected M15 history.
         from_time = max(data.iloc[0]["timestamp"], first - pd.Timedelta(hours=4))
         minute_candles = load_cached_minutes(from_time, end)
-        print(f"M1 monitor: {len(minute_candles)} cached minutes; two-minute checks; no API for monitoring", flush=True)
+        print(f"M1 monitor: {len(minute_candles)} cached minutes; one-minute checks; no API for monitoring", flush=True)
     usage = []
     model_settings = None
     reflect = None
@@ -142,6 +142,9 @@ def main():
                               max_calls=a.max_api_calls + 1)
             print(f"Core memory: {core.initial_task_count} tasks, {len(experience_memories)} causal experiences; learning budget {core.max_calls}", flush=True)
         def decide(packet):
+            if minute_monitor:
+                monitor = packet.get("minute_monitor") or {}
+                print("Wake " + str(packet["known_at"]) + ": " + json.dumps(monitor, ensure_ascii=True), flush=True)
             if core is not None:
                 try:
                     packet = core.prepare(packet)
@@ -155,6 +158,17 @@ def main():
                        f"{action} @ mid {packet['current_mid']:.3f} "
                        f"(spread {packet['spread_pips']:.1f}p)")
             print(message.encode("cp932", errors="replace").decode("cp932"), flush=True)
+            if minute_monitor:
+                from fxai.research.minute_monitor import validate_watch_plan
+                raw_plan = result.payload.get("watch_plan")
+                try:
+                    plan = validate_watch_plan(raw_plan, packet["current_mid"])
+                    status = "valid"
+                except ValueError as exc:
+                    plan = raw_plan
+                    status = "invalid: " + str(exc)
+                line = "Watch plan (" + status + "): " + json.dumps(plan, ensure_ascii=False)
+                print(line.encode("cp932", errors="replace").decode("cp932"), flush=True)
             if core is not None:
                 try:
                     core.record_decision(packet["known_at"], result.payload)

@@ -25,6 +25,7 @@ def main():
     p.add_argument("--latest", action="store_true", help="Use the latest complete window in the chosen partition.")
     p.add_argument("--data-role", choices=("research","selection"), default="research")
     p.add_argument("--dynamic-timing", action="store_true", help="Opt into bounded event-driven flat reviews.")
+    p.add_argument("--minute-monitor", action="store_true", help="Use cached M1 execution and AI-owned two-minute monitoring.")
     p.add_argument("--wait-learning", action="store_true", help="Recall matured WAIT shadows; no additional API calls.")
     p.add_argument("--post-exit-learning", action="store_true", help="Recall matured post-exit diagnostics; no additional API calls.")
     p.add_argument("--active-opportunity", action="store_true", help="Ask the model to evaluate opportunity cost before choosing WAIT.")
@@ -51,6 +52,9 @@ def main():
                    help="Do not recall saved trader_replays as prior simulated experience.")
     p.add_argument("--disable-core-memory", action="store_true", help="Run the original trader without the new learning circuit.")
     a = p.parse_args()
+    minute_monitor = a.minute_monitor or os.environ.get("FXAI_MINUTE_MONITOR") == "1"
+    if minute_monitor and a.dynamic_timing:
+        p.error("Minute monitoring replaces legacy dynamic timing")
     if not 1 <= a.max_api_calls <= 100 or not 1 <= a.bars <= 2000:
         p.error("Require 1..100 calls and 1..2000 bars per run")
     if a.units <= 0 or a.initial_cash <= 0 or a.max_drawdown_yen <= 0 or a.max_risk_pips <= 0:
@@ -87,6 +91,16 @@ def main():
                           dynamic_timing=a.dynamic_timing,
                           evidence_probe_trading=a.evidence_probe_trading,
                           winning_playbook_only=a.winning_playbook_only)
+    minute_candles = None
+    if minute_monitor:
+        from fxai.research.minute_monitor import load_cached_minutes
+        first = data.iloc[config.start_index]["timestamp"]
+        end = data.iloc[config.start_index + config.bars - 1]["timestamp"] + STEP
+        # Four hours of preceding minute prices for forecast feedback. Read only
+        # dates actually represented by the selected M15 history.
+        from_time = max(data.iloc[0]["timestamp"], first - pd.Timedelta(hours=4))
+        minute_candles = load_cached_minutes(from_time, end)
+        print(f"M1 monitor: {len(minute_candles)} cached minutes; two-minute checks; no API for monitoring", flush=True)
     usage = []
     model_settings = None
     reflect = None
@@ -102,6 +116,9 @@ def main():
                           "timeout_seconds": llm.timeout_seconds}
         print(f"Requested model: {llm.model}; fixed horizon: {a.forecast_horizon}; reasoning: {a.reasoning_effort}", flush=True)
         prompt = SYSTEM_PROMPT
+        if minute_monitor:
+            from fxai.research.minute_monitor import MONITOR_PROMPT
+            prompt += "\n" + MONITOR_PROMPT
         if a.active_opportunity:
             prompt += "\n" + ACTIVE_OPPORTUNITY_PROMPT
         if a.wait_learning:
@@ -152,8 +169,14 @@ def main():
                 usage.append({"purpose": "reflection", "model": result.model, "usage": result.usage})
                 return result.payload
     else:
-        decide = smoke_decision
-    result = replay(data, decide, config, reflect=reflect, experience_memories=experience_memories)
+        def decide(packet):
+            raw = smoke_decision(packet)
+            if minute_monitor:
+                mid = packet["current_mid"]
+                raw["watch_plan"] = {"above_price": mid+.05, "below_price": mid-.05, "move_pips": 5,
+                                     "max_wait_minutes": 10, "above_reason": "Smoke", "below_reason": "Smoke", "reason": "Smoke"}
+            return raw
+    result = replay(data, decide, config, reflect=reflect, experience_memories=experience_memories, minute_candles=minute_candles)
     if core is not None:
         try:
             result["core_memory"] = core.finish(result)
@@ -184,6 +207,8 @@ def main():
     print(json.dumps(result["metrics"], indent=2))
     print("Forecast comparison (same scored observations):")
     print(json.dumps(result["forecast_comparison"]["overall"], indent=2))
+    if minute_monitor:
+        print("Minute monitoring:", json.dumps(result["minute_monitor"]), flush=True)
     print("Decision gate diagnostics:")
     print(json.dumps(result["decision_gate"], indent=2))
     if result["calls"] == 0:

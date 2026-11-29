@@ -130,30 +130,51 @@ def partial_m15(data, index):
             "low_mid": float(path["low_mid"].min()), "close_mid": float(path.iloc[-1]["close_mid"])}
 
 
-def market_anomaly(data, index, last_wake):
-    """Detect unusual movement from closed M1 quotes; no direction or order signal."""
-    import numpy as np
-    if index <= last_wake or index < 61:
-        return False
-    # Compare each current window with preceding, non-overlapping-in-time history.
-    # Do not repeatedly trigger on movement already seen at the last AI decision.
-    for n in (1, 5, 15):
-        if index - last_wake < n or index < 60 + n:
-            continue
-        start = index - n
-        history = data.iloc[start-60:start+1]
-        current = data.iloc[start:index+1]
-        if (current["timestamp"].diff().dropna() != pd.Timedelta(minutes=1)).any():
-            continue
-        ranges = (history["high_mid"] - history["low_mid"]).to_numpy()
-        typical = float(np.median(ranges))
-        if not math.isfinite(typical):
-            continue
-        threshold = max(0.03, 3.0 * typical * math.sqrt(n))
-        anchor = float(current.iloc[0]["close_mid"])
-        observed = current.iloc[1:]
-        movement = max(float(observed["high_mid"].max())-anchor,
-                       anchor-float(observed["low_mid"].min()))
-        if movement >= threshold:
-            return True
-    return False
+class MarketMonitor:
+    """Three wake events only. Range state is held in memory, never persisted."""
+
+    def __init__(self):
+        self.bounds = None
+        self.range_reset_index = -1
+
+    def check(self, data, index):
+        row = data.iloc[index]
+        events = []
+        if index > 0:
+            previous = data.iloc[index-1]
+            if row["timestamp"] - previous["timestamp"] != pd.Timedelta(minutes=1):
+                self.bounds = None
+                self.range_reset_index = index
+                return events
+        if float(row["high_mid"] - row["low_mid"]) >= 0.05 - 1e-9:
+            events.append({"event": "minute_move", "range_pips": round(float(row["high_mid"]-row["low_mid"])/0.01, 2)})
+        if self.bounds is not None:
+            low, high = self.bounds
+            close = float(row["close_mid"])
+            if close >= high + 0.02 - 1e-9 or close <= low - 0.02 + 1e-9:
+                events.append({"event": "range_breakout", "lower": low, "upper": high,
+                               "direction": "up" if close > high else "down"})
+                self.bounds = None
+                self.range_reset_index = index
+            return events
+        # Initial heuristic: 30 completed minutes, 5–20 pip band,
+        # repeated alternating visits to both outer quarters of the band.
+        start = index - 29
+        if start < 0 or start <= self.range_reset_index:
+            return events
+        window = data.iloc[start:index+1]
+        if not window["timestamp"].diff().iloc[1:].eq(pd.Timedelta(minutes=1)).all():
+            return events
+        low, high = float(window["low_mid"].min()), float(window["high_mid"].max())
+        width = high - low
+        if not 0.05 - 1e-9 <= width <= 0.20 + 1e-9:
+            return events
+        visits = []
+        for close in window["close_mid"]:
+            side = -1 if close <= low + width*0.25 else 1 if close >= high-width*0.25 else 0
+            if side and (not visits or visits[-1] != side):
+                visits.append(side)
+        if len(visits) >= 4:
+            self.bounds = (low, high)
+            events.append({"event": "range_formed", "lower": low, "upper": high})
+        return events

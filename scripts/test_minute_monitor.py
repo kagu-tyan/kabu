@@ -20,10 +20,10 @@ def plan(mid, *, delay=60, above=.5):
 
 
 def fixture():
-    n = 240*15
+    n = 640*15
     times = pd.date_range("2024-01-02", periods=n, freq="1min", tz="UTC")
     i = np.arange(n)
-    price = 96.0 + .005*np.sin(i/13) + i*.00002 + .04*(i >= 201*15)
+    price = 96.0 + .005*np.sin(i/13) + i*.00002 + .04*(i >= 601*15)
     data = pd.DataFrame({"timestamp": times})
     for side, offset in (("bid", -.001), ("ask", .001), ("mid", 0)):
         data["open_"+side] = price+offset
@@ -56,7 +56,7 @@ class MinuteMonitorTests(unittest.TestCase):
 
     def test_replay_wake_entry_and_horizon(self):
         m1, m15 = fixture()
-        start = 200
+        start = 600
         known = m15.iloc[start]["timestamp"]+pd.Timedelta(minutes=15)
         calls = []
         def decide(packet):
@@ -69,8 +69,9 @@ class MinuteMonitorTests(unittest.TestCase):
             return raw
         config = ReplayConfig(start_index=start, bars=24, max_calls=20,
                               forecast_horizon=4, wait_learning=True, post_exit_learning=True)
-        result = replay(m15, decide, config, minute_candles=m1.iloc[180*15:].copy())
-        self.assertFalse(result["stopped"], result["journal"][-1])
+        result = replay(m15, decide, config, minute_candles=m1.iloc[580*15:].copy())
+        self.assertFalse(result["stopped"], result["journal"][-1:] )
+        self.assertGreater(len(calls), 0, result["decision_gate"])
         self.assertEqual(pd.Timestamp(calls[0]["known_at"]), known)
         self.assertEqual(pd.Timestamp(calls[1]["known_at"]), known+pd.Timedelta(minutes=2))
         self.assertIn("above_price", calls[1]["minute_monitor"]["reasons"])

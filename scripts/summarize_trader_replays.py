@@ -55,8 +55,12 @@ def _trade_rows(record, path, scale):
     return rows
 
 
-def summarize_file(path: Path, *, scale: float) -> dict:
+def summarize_file(path: Path, *, scale: float, base_units: int = 1000) -> dict:
     record = json.loads(path.read_text(encoding="utf-8"))
+    units = (record.get("config") or {}).get("units")
+    # Legacy fallback is the caller-provided base-unit conversion.
+    if isinstance(units, (int, float)) and not isinstance(units, bool) and units > 0:
+        scale = scale * base_units / units
     metrics = record.get("metrics") or {}
     forecast = (record.get("forecast_comparison") or {}).get("overall") or {}
     trades = _trade_rows(record, path, scale)
@@ -67,6 +71,8 @@ def summarize_file(path: Path, *, scale: float) -> dict:
     token_usage = _token_usage(record)
     return {
         "file": path.name,
+        "units": units,
+        "applied_scale": scale,
         "model": _model_name(record),
         "mode": record.get("mode"),
         "data_role": record.get("data_role"),
@@ -122,7 +128,7 @@ def main():
     rows = []
     for path in paths:
         try:
-            rows.append(summarize_file(path, scale=scale))
+            rows.append(summarize_file(path, scale=scale, base_units=args.base_units))
         except (OSError, ValueError, TypeError, KeyError):
             continue
     result = {"scale": {"base_units": args.base_units, "target_units": args.target_units},

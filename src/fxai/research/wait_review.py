@@ -17,7 +17,7 @@ WARNING = (
 )
 
 
-def review_wait(data, decision, config, as_of_index):
+def review_wait(data, decision, config, as_of_index, *, scale=1):
     """Return None until maturity, then evaluate both sides without future leakage."""
     if decision["action"] != "WAIT":
         raise ValueError("Only WAIT decisions can be reviewed")
@@ -25,16 +25,18 @@ def review_wait(data, decision, config, as_of_index):
     h = decision["forecast"]["horizon_bars"]
     if type(origin) is not int or origin < 0 or h not in HORIZONS:
         raise ValueError("Invalid WAIT origin or horizon")
-    maturity = origin + h
+    step = STEP / scale
+    maturity = origin + h*scale
     if as_of_index < maturity or maturity >= len(data):
         return None
-    stamp = data.iloc[maturity]["timestamp"] + STEP
+    stamp = data.iloc[maturity]["timestamp"] + step
     risk = config.max_risk_pips
     result = {"policy": POLICY, "origin_index": origin,
               "decision_at": decision["known_at"], "known_at": stamp.isoformat(),
               "context": decision["observed_context"], "reason": decision["reason"],
-              "forecast": decision["forecast"], "fixed_risk_pips": risk}
-    if not data["timestamp"].iloc[origin:maturity+1].diff().iloc[1:].eq(STEP).all():
+              "forecast": decision["forecast"], "fixed_risk_pips": risk,
+              **({"watch_plan": decision.get("watch_plan"), "execution_interval_minutes": 1} if scale == 15 else {})}
+    if not data["timestamp"].iloc[origin:maturity+1].diff().iloc[1:].eq(step).all():
         return {**result, "status": "gap"}
     entry_i = origin + 1
     row = data.iloc[entry_i]
@@ -48,7 +50,7 @@ def review_wait(data, decision, config, as_of_index):
     if spread + 2 * config.slippage_pips >= risk:
         return {**result, "status": "entry_rejected", "rejection": "spread_vs_risk"}
     slip = config.slippage_pips * PIP
-    target = min(maturity, entry_i + config.max_hold_bars - 1)
+    target = min(maturity, entry_i + config.max_hold_bars*scale - 1)
 
     def shadow(side):
         entry = float(row["open_ask" if side == 1 else "open_bid"]) + side * slip
@@ -126,7 +128,7 @@ def learning_packet(reviews, current, known_at, previous_known_at=None):
     def compact(r):
         result = {k: r[k] for k in ("origin_index", "decision_at", "known_at", "context",
                                     "reason", "forecast", "fixed_risk_pips", "status")}
-        for k in ("entry_spread_pips", "entry_gap_pips", "actual_midpoint_pips",
+        for k in ("watch_plan", "execution_interval_minutes", "entry_spread_pips", "entry_gap_pips", "actual_midpoint_pips",
                   "classification", "rejection"):
             if k in r:
                 result[k] = r[k]

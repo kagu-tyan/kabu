@@ -22,7 +22,6 @@ def main():
                         default=ROOT / "data" / "processed" / "AUDJPY" / "research_partitions" / "manifest.json")
     parser.add_argument("--data-role", choices=("research", "selection"), default="selection")
     parser.add_argument("--bars", type=int, default=120)
-    parser.add_argument("--minute-monitor", action="store_true", help="Enable cached M1 execution and two-minute AI wake monitoring.")
     parser.add_argument("--max-api-calls", type=int, default=16)
     parser.add_argument("--max-reflection-calls", type=int, default=2)
     parser.add_argument("--start-index", type=int, default=None,
@@ -73,8 +72,6 @@ def main():
         "--max-drawdown-yen", str(args.max_drawdown_yen),
         "--max-risk-pips", str(args.max_risk_pips if args.max_risk_pips is not None else args.max_drawdown_yen / (0.01 * args.units)),
     ]
-    if args.minute_monitor:
-        command.append("--minute-monitor")
     if args.start_index is None:
         command.append("--latest")
     else:

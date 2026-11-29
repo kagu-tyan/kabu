@@ -152,6 +152,8 @@ class CoreMemory:
         self.errors = []
         self.tasks = {}
         self.task_history = {}
+        self.task_assessments = {}
+        self.previous_assessments = []
         old = []
         for path in self.directory.glob("*.json"):
             try:
@@ -174,6 +176,17 @@ class CoreMemory:
                 "status": update["status"], "lesson": update["lesson"],
                 "evidence_ids": update["evidence_ids"],
             })
+        for assessment in event.get("assessments", []):
+            fact = next((v for v in event.get("evidence", []) if v.get("evidence_id") == assessment["evidence_id"]), {})
+            outcome = {"type": fact.get("type"), "pnl_yen": fact.get("pnl_yen"), "side": fact.get("side"),
+                       "exit_reason": fact.get("exit_reason")}
+            row = {"known_at": event["known_at"], "assessment": assessment, "observed_outcome": outcome}
+            for key in assessment.get("task_ids", []):
+                self.task_assessments.setdefault(key, []).append(row)
+        if event.get("assessments"):
+            self.previous_assessments = event["assessments"]
+        if "search_results" in event:
+            self.search_results = event["search_results"]
         if event.get("next_focus"):
             self.next_focus = event["next_focus"]
 
@@ -183,7 +196,9 @@ class CoreMemory:
         keys = sorted(self.tasks, key=lambda k: (
             self.tasks[k]["status"] != "retired",
             self.task_history[k][-1]["known_at"]), reverse=True)
-        return [{"task": self.tasks[k], "recent_revisions": self.task_history[k][-2:]}
+        return [{"task": self.tasks[k], "recent_revisions": self.task_history[k][-2:],
+                 "assessment_count": len(self.task_assessments.get(k, [])),
+                 "recent_assessments": self.task_assessments.get(k, [])[-3:]}
                 for k in keys[:20]]
 
     def _add_trade(self, t):
@@ -191,6 +206,10 @@ class CoreMemory:
         if key in self.evidence:
             return
         original = t.get("original_decision") or {}
+        entry_time = original.get("known_at")
+        exit_time = bar_close(t.get("exit_bar"))
+        applications = [v for k, v in self.decisions.items()
+                        if before(entry_time, k) and before(k, exit_time)]
         self.evidence[key] = {
             "evidence_id": self.run_id + ":" + key, "type": "executed_trade",
             "entry_bar": t.get("entry_bar"), "exit_bar": t.get("exit_bar"),
@@ -200,8 +219,7 @@ class CoreMemory:
             "reflection": t.get("reflection"), "entry_context": t.get("entry_context"),
             "entry_reason": original.get("reason"), "entry_forecast": original.get("forecast"),
             "entry_application": self.decisions.get(original.get("known_at")),
-            "management_applications": [self.decisions.get(r.get("known_at"))
-                                        for r in t.get("reviews", []) if r.get("known_at") in self.decisions],
+            "management_applications": applications,
         }
 
     def _add_review(self, kind, row, key):
@@ -234,7 +252,8 @@ class CoreMemory:
         pending = pending[:32]
         payload = {"known_at": known_at, "current_context": context,
                    "core_tasks": self._snapshot(), "new_evidence": pending,
-                   "previous_focus": self.next_focus, "self_requested_experience": self.search_results,
+                   "previous_focus": self.next_focus, "previous_assessments": self.previous_assessments,
+                   "self_requested_experience": self.search_results,
                    "available_outcome_labels": ["win_executed", "loss_executed",
                        "direction_ok_timing_loss", "win_wait_buy", "win_wait_sell", "loss_wait"],
                    "search_note": "Terms match text or context fields; empty terms search by action/label."}
@@ -294,6 +313,9 @@ class CoreMemory:
             self.errors.append({"known_at": known_at, "stage": "learning", "error_type": type(exc).__name__})
 
     def prepare(self, packet):
+        for d in packet.get("recent_thoughts", []):
+            if d.get("known_at") in self.decisions:
+                self.decisions[d["known_at"]]["validated_action"] = d.get("action")
         feedback = packet.get("forecast_feedback") or {}
         self._observe(packet.get("related_closed_trades", []),
                       (packet.get("wait_learning") or {}).get("newly_available", []),
@@ -303,7 +325,7 @@ class CoreMemory:
         return {**packet, "core_memory": {"guidance": DECISION_GUIDANCE,
                   "tasks": self._snapshot(), "next_focus": self.next_focus,
                   "self_requested_experience": self.search_results,
-                  "last_assessments": self.history[-1]["assessments"] if self.history else []}}
+                  "last_assessments": self.previous_assessments}}
 
     def record_decision(self, known_at, raw):
         if not isinstance(raw, dict):

@@ -110,6 +110,8 @@ def _decision_rows(record: dict) -> list[dict]:
             "difference_from_expectation": event.get("difference_from_expectation"),
             "learning_update": event.get("learning_update"),
             "core_application": event.get("core_application"),
+            "watch_plan": event.get("watch_plan"),
+            "minute_monitor": event.get("minute_monitor"),
             "opportunity_review": event.get("opportunity_review"),
             "plan": event.get("plan"),
             "protective_price": event.get("protective_price"),
@@ -164,6 +166,8 @@ def _trade_rows(record: dict) -> list[dict]:
                 "reason": original.get("reason"),
                 "learning_update": original.get("learning_update"),
                 "plan": original.get("plan"),
+                "watch_plan": original.get("watch_plan"),
+                "minute_monitor": original.get("minute_monitor"),
             },
             "self_review": trade.get("self_review"),
         })
@@ -217,6 +221,9 @@ def summarize_replay(path: Path) -> dict:
         "calls": record.get("calls"),
         "stopped": record.get("stopped"),
         "processed_through_bar": record.get("processed_through_bar"),
+        "processed_through_known_at": record.get("processed_through_known_at"),
+        "execution_interval_minutes": record.get("execution_interval_minutes", 15),
+        "minute_monitor": record.get("minute_monitor"),
         "llm_usage_summary": {
             "api_calls": len(usage),
             "prompt_tokens": sum(row.get("prompt_tokens") or 0 for row in usage),

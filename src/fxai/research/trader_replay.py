@@ -889,6 +889,16 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         end = len(data)-1
         if start < 1 or start > end or data.iloc[start]["timestamp"] != first or data.iloc[end]["timestamp"] != last_minute:
             raise ValueError("M1 replay endpoints missing")
+        # Verify local minute files reproduce the immutable M15 price data.
+        # No synthetic interpolation and no silent fallback to M15.
+        window = market_data.iloc[config.start_index:config.start_index+config.bars].set_index("timestamp")
+        minute_window = data[data["timestamp"].dt.floor("15min").isin(window.index)]
+        fields = {f"{field}_{side}": agg for field, agg in
+                  (("open", "first"), ("high", "max"), ("low", "min"), ("close", "last"))
+                  for side in ("bid", "ask")}
+        rebuilt = minute_window.groupby(minute_window["timestamp"].dt.floor("15min")).agg(fields)
+        if not rebuilt.index.equals(window.index) or not np.allclose(rebuilt[list(fields)], window[list(fields)], rtol=0, atol=1e-8):
+            raise ValueError("Cached M1 prices do not match selected M15 history")
         # An M15 candle is visible only after all 15 minutes have elapsed.
         mapping = market_data["timestamp"].searchsorted(data["timestamp"] + step - STEP, side="right") - 1
         if (mapping < 0).any():
@@ -1100,14 +1110,16 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             monitor_checks += 1
             prior_check = last_check["index"] if last_check is not None else i-1
             path = data.iloc[prior_check+1:i+1]
-            last_check = {"index": i, "known_at": known_at}
+            previous_closed = last_check["closed_trades"] if last_check is not None else len(trades)
+            last_check = {"index": i, "known_at": known_at, "closed_trades": len(trades)}
             elapsed = int((pd.Timestamp(known_at)-pd.Timestamp(recent[-1]["known_at"])).total_seconds()/60) if recent else 0
             reasons = ["initial"] if not recent else wake_reasons(watch_plan, path, recent[-1]["origin_mid"], elapsed)
+            if len(trades) > previous_closed:
+                reasons.append("position_closed")
             if not contiguous:
                 reasons.append("market_gap")
             if not reasons:
                 continue
-            monitor_wakes += 1
             monitor = {"reasons": reasons, "elapsed_minutes": elapsed,
                        "previous_plan": deepcopy(watch_plan),
                        "observed_high_mid": float(path["high_mid"].max()),
@@ -1213,6 +1225,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             decision_gate["early_calls"] += int(reason == "early_change")
             decision_gate["last_decision_at"] = known_at
         calls += 1
+        if minute_mode:
+            monitor_wakes += 1
         stage = "model_request"
         try:
             raw = decide(model_evidence_packet(packet))

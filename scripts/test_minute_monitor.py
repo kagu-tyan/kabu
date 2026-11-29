@@ -30,7 +30,7 @@ def fixture():
         data["high_"+side] = price+offset+.001
         data["low_"+side] = price+offset-.001
         data["close_"+side] = price+offset+.0002
-    return data, m1_to_m15(data, AUDJPY)
+    return data, m1_to_m15(data, AUDJPY, drop_weekends=False)
 
 
 class MinuteMonitorTests(unittest.TestCase):
@@ -56,6 +56,7 @@ class MinuteMonitorTests(unittest.TestCase):
 
     def test_replay_wake_entry_and_horizon(self):
         m1, m15 = fixture()
+        self.assertEqual(len(m15), 640)
         start = 600
         known = m15.iloc[start]["timestamp"]+pd.Timedelta(minutes=15)
         calls = []

@@ -48,7 +48,7 @@ def causal_bank(memories, directory, cutoff, *, research_digest=None, selection_
                 continue
             if row.get("data_role") not in ("research", "selection"):
                 continue
-            end = bar_close(row.get("processed_through_bar"))
+            end = row.get("processed_through_known_at") or bar_close(row.get("processed_through_bar"))
             if before(end, cutoff):
                 allowed.add(path.stem)
         except (OSError, ValueError, TypeError):
@@ -118,7 +118,7 @@ JSONのみ:
 "lesson":"得た実用的な知識と使える相場の特徴","evidence_ids":["入力のIDまたは検索結果memory_id"]}],
 "search":{"terms":["任意の検索語"],"action":"any|BUY|SELL|WAIT","outcome_label":"anyまたはラベル","limit":8},
 "next_focus":"次の判断に活かす具体的な知識"}。
-新しく確定した取引を個別に評価し、見送り・予測・退出後の値動きからも学べ。
+新しく確定した取引を個別に評価し、見送り・予測・退出後の値動きからも学べ。watch_planの呼び出し結果から、狙った価格やタイミング、待ち方も改善せよ。
 更新は最大4件。同じ課題は同じtask_idを使い、未解決の課題を引き継ぐ。
 statusは知識の現状を表す内部ラベル。得た知識は確度に応じて活用し、結果から修正する。"""
 
@@ -205,7 +205,7 @@ class CoreMemory:
             return
         original = t.get("original_decision") or {}
         entry_time = original.get("known_at")
-        exit_time = bar_close(t.get("exit_bar"))
+        exit_time = t.get("exit_known_at") or bar_close(t.get("exit_bar"))
         applications = [v for k, v in self.decisions.items()
                         if before(entry_time, k) and before(k, exit_time)]
         self.evidence[key] = {
@@ -216,6 +216,7 @@ class CoreMemory:
             "pnl_yen": t.get("pnl_yen"), "exit_reason": t.get("exit_reason"),
             "reflection": t.get("reflection"), "entry_context": t.get("entry_context"),
             "entry_reason": original.get("reason"), "entry_forecast": original.get("forecast"),
+            "entry_watch_plan": original.get("watch_plan"), "entry_wake": original.get("minute_monitor"),
             "entry_application": self.decisions.get(original.get("known_at")),
             "management_applications": applications,
         }
@@ -319,6 +320,10 @@ class CoreMemory:
                       (packet.get("wait_learning") or {}).get("newly_available", []),
                       feedback.get("newly_resolved", []),
                       (packet.get("post_exit_learning") or {}).get("newly_available", []))
+        wake = packet.get("minute_monitor")
+        if wake and wake.get("previous_plan"):
+            self._add_review("watch_plan", {**wake, "known_at": packet["known_at"], "current_mid": packet["current_mid"],
+                             "previous_decision": (packet.get("recent_thoughts") or [None])[-1]}, packet["known_at"])
         self._review(packet["known_at"], packet.get("context"), initial=self.calls == 0)
         return {**packet, "core_memory": {"guidance": DECISION_GUIDANCE,
                   "tasks": self._snapshot(), "next_focus": self.next_focus,
@@ -346,7 +351,7 @@ class CoreMemory:
         self._observe(result.get("trades", []), result.get("wait_reviews", []),
                       [r for r in result.get("forecasts", []) if r.get("status") == "scored"],
                       result.get("post_exit_reviews", []))
-        end = bar_close(result.get("processed_through_bar"))
+        end = result.get("processed_through_known_at") or bar_close(result.get("processed_through_bar"))
         if end:
             self._review(end)
         return {"enabled": True, "run_id": self.run_id, "scope": self.scope,

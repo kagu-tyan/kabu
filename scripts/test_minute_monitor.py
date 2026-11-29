@@ -13,9 +13,8 @@ from fxai.research.minute_monitor import partial_m15, validate_watch_plan, wake_
 from fxai.research.trader_replay import ReplayConfig, replay, smoke_decision
 
 
-def plan(mid, *, delay=60, above=.5):
+def plan(mid, *, above=.5):
     return {"above_price": mid+above, "below_price": mid-.5,
-            "move_pips": 100, "max_wait_minutes": delay,
             "above_reason": "above", "below_reason": "below", "reason": "observe"}
 
 
@@ -42,7 +41,9 @@ class MinuteMonitorTests(unittest.TestCase):
             validate_watch_plan({}, 96)
         with self.assertRaises(ValueError):
             validate_watch_plan(plan(96, above=-.1), 96)
-        self.assertIn("deadline", wake_reasons(p, path.iloc[1:], 96, 60))
+        self.assertEqual(wake_reasons(p, path.iloc[1:], 96, 600), [])
+        one = validate_watch_plan({**plan(96), "above_price": None, "above_reason": None}, 96)
+        self.assertEqual(wake_reasons(one, path, 96, 600), [])
 
     def test_partial_does_not_see_future(self):
         m1, _ = fixture()
@@ -65,8 +66,7 @@ class MinuteMonitorTests(unittest.TestCase):
             raw = smoke_decision(packet)
             mid = packet["current_mid"]
             raw["action"] = "WAIT" if len(calls) == 1 or len(calls)>3 else "BUY" if len(calls)==2 else "EXIT"
-            raw["watch_plan"] = plan(mid, above=.025 if len(calls)==1 else .5,
-                                     delay=2 if len(calls)==2 else 60)
+            raw["watch_plan"] = plan(mid, above=.025 if len(calls)==1 else .0001 if len(calls)==2 else .5)
             return raw
         config = ReplayConfig(start_index=start, bars=24, max_calls=20,
                               forecast_horizon=4, wait_learning=True, post_exit_learning=True)
@@ -74,15 +74,15 @@ class MinuteMonitorTests(unittest.TestCase):
         self.assertFalse(result["stopped"], result["journal"][-1:] )
         self.assertGreater(len(calls), 0, result["decision_gate"])
         self.assertEqual(pd.Timestamp(calls[0]["known_at"]), known)
-        self.assertEqual(pd.Timestamp(calls[1]["known_at"]), known+pd.Timedelta(minutes=2))
+        self.assertEqual(pd.Timestamp(calls[1]["known_at"]), known+pd.Timedelta(minutes=1))
         self.assertIn("above_price", calls[1]["minute_monitor"]["reasons"])
-        self.assertEqual(calls[1]["forming_m15"]["minutes_observed"], 2)
+        self.assertEqual(calls[1]["forming_m15"]["minutes_observed"], 1)
         self.assertEqual(pd.Timestamp(calls[1]["completed_m15_known_at"]), known)
         self.assertEqual(result["minute_monitor"]["invalid_plans"], 0)
         self.assertGreater(result["minute_monitor"]["checks"], result["calls"])
         self.assertEqual(len(result["trades"]), 1)
-        self.assertEqual(pd.Timestamp(result["trades"][0]["entry_bar"]), known+pd.Timedelta(minutes=2))
-        self.assertEqual(pd.Timestamp(result["trades"][0]["exit_bar"]), known+pd.Timedelta(minutes=4))
+        self.assertEqual(pd.Timestamp(result["trades"][0]["entry_bar"]), known+pd.Timedelta(minutes=1))
+        self.assertEqual(pd.Timestamp(result["trades"][0]["exit_bar"]), known+pd.Timedelta(minutes=2))
         f = result["forecasts"][0]
         self.assertEqual(f["status"], "scored")
         self.assertEqual(pd.Timestamp(f["known_at"]), known+pd.Timedelta(hours=1))

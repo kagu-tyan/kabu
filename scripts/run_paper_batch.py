@@ -94,8 +94,6 @@ def _run_one(job: dict, args: argparse.Namespace, env: dict[str, str], data_role
         "--no-card",
         "--no-readiness",
     ]
-    if args.minute_monitor:
-        command.append("--minute-monitor")
     if args.max_risk_pips is not None:
         command.extend(["--max-risk-pips", str(args.max_risk_pips)])
     if args.winning_only and not args.no_winning_only:
@@ -164,7 +162,6 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=3, help="Parallel windows. 1 = sequential.")
     parser.add_argument("--data-role", choices=("research", "selection", "both"), default="selection")
     parser.add_argument("--bars", type=int, default=48)
-    parser.add_argument("--minute-monitor", action="store_true", help="Enable cached M1 execution and two-minute AI wake monitoring.")
     parser.add_argument("--max-api-calls", type=int, default=8)
     parser.add_argument("--max-reflection-calls", type=int, default=0)
     parser.add_argument("--max-risk-pips", type=float, default=None,
@@ -191,13 +188,6 @@ def main() -> int:
                         help="Deprecated no-op; evidence probes are disabled by default.")
     parser.add_argument("--split-manifest", type=Path,
                         default=ROOT / "data" / "processed" / "AUDJPY" / "research_partitions" / "manifest.json")
-    parser.add_argument("--archive-results", action="store_true",
-                        help="Refresh artifacts/trader_replay_archive after the batch completes.")
-    parser.add_argument("--archive-output-dir", type=Path,
-                        default=ROOT / "artifacts" / "trader_replay_archive")
-    parser.add_argument("--analysis-output-dir", type=Path,
-                        default=ROOT / "artifacts" / "trader_replay_analysis")
-    parser.add_argument("--analysis-limit", type=int, default=6)
     args = parser.parse_args()
     if args.runs <= 0 or args.workers <= 0:
         parser.error("runs and workers must be positive")
@@ -262,20 +252,6 @@ def main() -> int:
         [sys.executable, str(ROOT / "scripts" / "summarize_trader_replays.py"), "--target-units", "10000"],
         cwd=ROOT,
     )
-    archive = 0
-    if args.archive_results:
-        archive = subprocess.call(
-            [sys.executable, str(ROOT / "scripts" / "archive_trader_replay_results.py"),
-             "--output-dir", str(args.archive_output_dir)],
-            cwd=ROOT,
-        )
-        if archive == 0:
-            archive = subprocess.call(
-                [sys.executable, str(ROOT / "scripts" / "export_trader_replay_analysis.py"),
-                 "--output-dir", str(args.analysis_output_dir),
-                 "--limit", str(args.analysis_limit)],
-                cwd=ROOT,
-            )
     print(json.dumps({
         "completed_runs": len(jobs) - failures,
         "failed_runs": failures,
@@ -294,10 +270,9 @@ def main() -> int:
             for item in sorted(results, key=lambda row: (row["data_role"], row["index"]))
         ],
         "readiness_status": readiness,
-        "archive_status": archive,
         "note": "Diverse-window experience batch finished. Check latest_live_readiness.md.",
     }, ensure_ascii=False), flush=True)
-    return 0 if failures == 0 and card == 0 and summary == 0 and archive == 0 else 1
+    return 0 if failures == 0 and card == 0 and summary == 0 else 1
 
 
 if __name__ == "__main__":

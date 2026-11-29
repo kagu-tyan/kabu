@@ -146,7 +146,7 @@ class MarketMonitor:
                 self.bounds = None
                 self.range_reset_index = index
                 return events
-        if float(row["high_mid"] - row["low_mid"]) >= 0.05 - 1e-9:
+        if float(row["high_mid"] - row["low_mid"]) >= 0.08 - 1e-9:
             events.append({"event": "minute_move", "range_pips": round(float(row["high_mid"]-row["low_mid"])/0.01, 2)})
         if self.bounds is not None:
             low, high = self.bounds

@@ -16,7 +16,14 @@ watch_plan={"above_price":現在価格より上の注目価格,"above_reason":"�
 保有中は利益側・逆行側の再判断価格を相場に応じて選ぶ。緊急保護ストップは別に維持する。
 Pythonは1分おきに監視し、指定価格への到達時だけあなたを呼ぶ（保護ストップ等で決済された場合も通知する）。
 条件到達は売買注文ではない。その時点の相場を読み直して自分で判断する。
-前回の監視計画と呼び出し理由から、待ち方やエントリーの改善も学べ。"""
+各監視価格に対して watch_plan 内に above_intent / below_intent を追加する。価格がnullならintentもnull。
+intent={"action":"BUY|SELL|WAIT|HOLD|EXIT","condition":"到達時に予定行動を実行する具体的な条件","invalidate":"予定を取り消す具体的な相場変化"}。
+単なる再確認ではなく、到達時に何をする予定かを今決める。WAITを予定する場合も何が不足しているか具体化する。
+起床時は minute_monitor.previous_plan の到達側intentを起点に判断する。条件が成立し取消条件がなければ予定行動を遂行する。
+新情報で計画を変える自由はあるが、同じ確認を先送りするだけではなく、新しい事実と変更理由を明示する。
+前回の価格到達があれば通常の判断JSONに plan_review={"status":"followed|revised|not_ready|not_applicable","reason":"前回の条件の成立状況、取消条件、新しく得た事実と今回の行動の理由"} を追加する。
+上下両方到達した場合は順序不明として両方を評価する。決済通知のみならnot_applicableでもよい。
+前回の監視計画と呼び出し理由から、計画遂行・変更の結果、待ち方やエントリーの改善も学べ。"""
 
 
 def load_cached_minutes(start, end):
@@ -69,6 +76,18 @@ def validate_watch_plan(raw, current_mid):
         if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 600:
             raise ValueError("Invalid watch_plan " + reason_key)
         result[reason_key] = reason.strip()
+        # Intent validation must not change price-trigger behavior.
+        intent_key = "above_intent" if above else "below_intent"
+        intent = raw.get(intent_key)
+        if (isinstance(intent, dict)
+                and intent.get("action") in ("BUY", "SELL", "WAIT", "HOLD", "EXIT")
+                and all(isinstance(intent.get(k), str) and intent[k].strip()
+                        for k in ("condition", "invalidate"))):
+            result[intent_key] = {"action": intent["action"],
+                                  "condition": intent["condition"].strip()[:600],
+                                  "invalidate": intent["invalidate"].strip()[:600]}
+        else:
+            result[intent_key] = None
     if result["above_price"] is None and result["below_price"] is None:
         raise ValueError("At least one watch price required")
     reason = raw.get("reason")

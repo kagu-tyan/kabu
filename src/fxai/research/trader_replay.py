@@ -1102,6 +1102,15 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             continue
         timing = None
         wake_events = market_monitor.check(data, i) if minute_mode else []
+        if minute_mode and pos:
+            # Notify once per newly reached 10-pip profit tier, using executable close prices.
+            profit_pips = (price(row, pos["side"], "close") - pos["entry_price"]) * pos["side"] / PIP
+            profit_tier = max(0, int((profit_pips + 1e-9) // 10))
+            if profit_tier > pos.get("notified_profit_tier", 0):
+                pos["notified_profit_tier"] = profit_tier
+                wake_events.append({"event": "position_profit_milestone",
+                                    "threshold_pips": profit_tier * 10,
+                                    "unrealized_pips": round(profit_pips, 4)})
         if minute_mode and recent and not wake_events:
             continue
         if config.dynamic_timing:

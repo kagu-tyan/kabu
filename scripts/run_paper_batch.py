@@ -192,6 +192,9 @@ def main() -> int:
                         help="Refresh artifacts/trader_replay_archive after the batch completes.")
     parser.add_argument("--archive-output-dir", type=Path,
                         default=ROOT / "artifacts" / "trader_replay_archive")
+    parser.add_argument("--analysis-output-dir", type=Path,
+                        default=ROOT / "artifacts" / "trader_replay_analysis")
+    parser.add_argument("--analysis-limit", type=int, default=6)
     args = parser.parse_args()
     if args.runs <= 0 or args.workers <= 0:
         parser.error("runs and workers must be positive")
@@ -263,6 +266,13 @@ def main() -> int:
              "--output-dir", str(args.archive_output_dir)],
             cwd=ROOT,
         )
+        if archive == 0:
+            archive = subprocess.call(
+                [sys.executable, str(ROOT / "scripts" / "export_trader_replay_analysis.py"),
+                 "--output-dir", str(args.analysis_output_dir),
+                 "--limit", str(args.analysis_limit)],
+                cwd=ROOT,
+            )
     print(json.dumps({
         "completed_runs": len(jobs) - failures,
         "failed_runs": failures,

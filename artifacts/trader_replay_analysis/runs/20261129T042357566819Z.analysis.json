@@ -1,0 +1,4118 @@
+{
+  "file": "20261129T042357566819Z.json",
+  "policy": "trader_replay_v12",
+  "model_settings": {
+    "requested_model": "gpt-6-luna",
+    "reasoning_effort": null,
+    "max_completion_tokens": null,
+    "temperature": 0.7,
+    "timeout_seconds": 180
+  },
+  "config": {
+    "start_index": 54761,
+    "bars": 48,
+    "max_calls": 48,
+    "flat_interval": 4,
+    "max_hold_bars": 32,
+    "initial_cash": 100000.0,
+    "units": 10000,
+    "max_risk_pips": 100.0,
+    "max_spread_pips": 3.0,
+    "max_entry_gap_pips": 5.0,
+    "slippage_pips": 0.2,
+    "max_drawdown_yen": 10000.0,
+    "forecast_horizon": 8,
+    "max_reflection_calls": 0,
+    "post_exit_learning": true,
+    "wait_learning": true,
+    "dynamic_timing": false,
+    "experience_loss_guard": false,
+    "evidence_probe_trading": false,
+    "winning_playbook_only": false,
+    "parent_context_guard": false,
+    "terminal_decision": false
+  },
+  "account_settings": {
+    "initial_cash": 100000.0,
+    "units": 10000,
+    "max_drawdown_yen": 10000.0,
+    "max_risk_pips": 100.0
+  },
+  "active_opportunity": true,
+  "evidence_probe_trading": false,
+  "winning_playbook_only": false,
+  "experience_bank": {
+    "enabled": true,
+    "memory_count": 6284
+  },
+  "metrics": {
+    "trades": 0,
+    "pnl_yen": 0.0,
+    "max_close_drawdown_yen": 0.0,
+    "scored_forecasts": 10,
+    "mean_brier": 0.68828,
+    "mean_absolute_error_pips": 13.450000000000035
+  },
+  "calls": 12,
+  "stopped": false,
+  "processed_through_bar": "2025-03-10T22:00:00+00:00",
+  "llm_usage_summary": {
+    "api_calls": 12,
+    "prompt_tokens": 534430,
+    "completion_tokens": 22812,
+    "total_tokens": 557242
+  },
+  "api_calls": [
+    {
+      "api_call_index": 1,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 35714,
+      "completion_tokens": 1661,
+      "total_tokens": 37375,
+      "cached_tokens": 0,
+      "reasoning_tokens": 955
+    },
+    {
+      "api_call_index": 2,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 34595,
+      "completion_tokens": 1551,
+      "total_tokens": 36146,
+      "cached_tokens": 0,
+      "reasoning_tokens": 773
+    },
+    {
+      "api_call_index": 3,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 38565,
+      "completion_tokens": 1611,
+      "total_tokens": 40176,
+      "cached_tokens": 0,
+      "reasoning_tokens": 852
+    },
+    {
+      "api_call_index": 4,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 41044,
+      "completion_tokens": 2072,
+      "total_tokens": 43116,
+      "cached_tokens": 0,
+      "reasoning_tokens": 1304
+    },
+    {
+      "api_call_index": 5,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 42439,
+      "completion_tokens": 2276,
+      "total_tokens": 44715,
+      "cached_tokens": 0,
+      "reasoning_tokens": 1389
+    },
+    {
+      "api_call_index": 6,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 46726,
+      "completion_tokens": 2214,
+      "total_tokens": 48940,
+      "cached_tokens": 0,
+      "reasoning_tokens": 1350
+    },
+    {
+      "api_call_index": 7,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 50133,
+      "completion_tokens": 1950,
+      "total_tokens": 52083,
+      "cached_tokens": 0,
+      "reasoning_tokens": 1022
+    },
+    {
+      "api_call_index": 8,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 47845,
+      "completion_tokens": 2068,
+      "total_tokens": 49913,
+      "cached_tokens": 0,
+      "reasoning_tokens": 1224
+    },
+    {
+      "api_call_index": 9,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 52873,
+      "completion_tokens": 1634,
+      "total_tokens": 54507,
+      "cached_tokens": 0,
+      "reasoning_tokens": 853
+    },
+    {
+      "api_call_index": 10,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 47693,
+      "completion_tokens": 1661,
+      "total_tokens": 49354,
+      "cached_tokens": 0,
+      "reasoning_tokens": 750
+    },
+    {
+      "api_call_index": 11,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 48650,
+      "completion_tokens": 2326,
+      "total_tokens": 50976,
+      "cached_tokens": 0,
+      "reasoning_tokens": 1407
+    },
+    {
+      "api_call_index": 12,
+      "purpose": "decision",
+      "model": "gpt-6-luna",
+      "prompt_tokens": 48153,
+      "completion_tokens": 1788,
+      "total_tokens": 49941,
+      "cached_tokens": 0,
+      "reasoning_tokens": 986
+    }
+  ],
+  "decisions": [
+    {
+      "decision_index": 1,
+      "api_call": {
+        "api_call_index": 1,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 35714,
+        "completion_tokens": 1661,
+        "total_tokens": 37375,
+        "cached_tokens": 0,
+        "reasoning_tokens": 955
+      },
+      "known_at": "2025-03-10T10:30:00+00:00",
+      "origin_index": 54761,
+      "origin_mid": 92.97399999999999,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "レンジ中央（位置0.519）で、直近4・8・16本は下落。現在値92.974は直近スイング安値92.8815まで約9pipsで、下押しが続く一方、まだ安値を明確に割って定着していない。レンジ全体の上下端からは約3.4ATR離れ、端での逆張り位置でもない。",
+      "reason": "短期モメンタムとRSI変化は弱く、直近の下落は売り材料。ただし安値近くで追随売りすると反発リスクがあり、レンジ中央の8本履歴は上昇頻度35.4%、下落31.4%、中央値+0.1pipsと方向優位が乏しい。スプレッド0.8pipsに滑り想定0.2pipsも加わるため、支持割れの定着か反発確認を待つ。",
+      "difference_from_expectation": "新たに解決した自己予測や成熟WAITレビューはなく、今回の予測との誤差評価はできない。直近4・8本の下落（それぞれ-11.7、-15.5pips）は弱気材料だが、現在の価格からの将来結果とは区別する。",
+      "learning_update": "新しいWAIT証拠はない。過去の類似したレンジ中央の急落では、WAITのSELL影が期限時に利益となった例がある一方、初回ストップで損失となった例もあり、方向が合っても経路次第で執行損益は異なる。これらの影は実取引の優位を証明しない。今回は安値割れ定着がないため、追随せず確認を待つ。",
+      "opportunity_review": {
+        "buy_case": "反発を狙う案はあるが、直近の下落が続き、安値からの反発定着や戻り高値の回復は未確認。現時点で買う根拠は不足。",
+        "sell_case": "短期の弱さに沿う案。92.8815を終値で割って下側に定着すれば売りの根拠は強まるが、現在は安値近くで追随リスクがある。",
+        "wait_condition": "92.8815の明確な終値割れと下側での推移、または93.09～93.15付近の回復・維持を確認する。確認後も費用込みで許容リスクに収まる位置を待つ。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.34,
+        "flat": 0.29,
+        "down": 0.37,
+        "expected_move_pips": -2.0
+      },
+      "actual_forecast_result": {
+        "forecast_origin_index": 54761,
+        "known_at_origin": "2025-03-10T10:30:00+00:00",
+        "horizon_bars": 8,
+        "forecast": {
+          "up": 0.34,
+          "flat": 0.29,
+          "down": 0.37,
+          "expected_move_pips": -2.0
+        },
+        "actual_pips": -7.2499999999990905,
+        "outcome": "down",
+        "absolute_error_pips": 5.2499999999990905,
+        "brier": 0.5966
+      },
+      "forecast_feedback_required_review": null,
+      "observed_context": {
+        "market_regime": "range",
+        "market_phase": "range",
+        "regime_volatility": "normal",
+        "range_location_96": "center",
+        "short_trend": "mixed",
+        "working_trend": "range",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "higher_high",
+        "dow_low_sequence": "lower_low",
+        "dow_trend": "expanding_structure",
+        "dow_break": "none",
+        "momentum_4": -0.77191,
+        "momentum_16": -2.09472,
+        "momentum_change_4": -0.52121,
+        "body_balance": -0.20027,
+        "upper_wick_ratio": 0.26557,
+        "lower_wick_ratio": 0.12451,
+        "rsi_change": -11.67824,
+        "macd_hist_change": 0.12103,
+        "pullback_atr": 3.36475,
+        "rebound_atr": 3.62865,
+        "regime_volatility_ratio": 1.06453,
+        "regime_medium_direction_score": 0.00268,
+        "regime_long_direction_score": 0.19231,
+        "range_position_96": 0.51887,
+        "dist_range_high_atr": 3.36475,
+        "dist_range_low_atr": 3.62865,
+        "atr_pips": 15.15714,
+        "range_high_96": 93.484,
+        "range_low_96": 92.424,
+        "dist_range_high_pips": 51.0,
+        "dist_range_low_pips": 55.0,
+        "swing_high_16": 93.4185,
+        "swing_low_16": 92.8815,
+        "dist_swing_high_pips": 44.45,
+        "dist_swing_low_pips": 9.25,
+        "dow_last_swing_high": 93.4185,
+        "dow_prev_swing_high": 93.217,
+        "dow_last_swing_low": 92.8815,
+        "dow_prev_swing_low": 93.0605,
+        "dow_invalidation_level": null,
+        "dist_dow_invalidation_pips": null
+      },
+      "experience_summary": {
+        "memory_count": 1992,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 8,
+            "wins": 5,
+            "losses": 3,
+            "win_rate": 0.625,
+            "mean_pips": 6.0625,
+            "best_pips": 25.8,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.2245,
+            "outcome_labels": {
+              "win_wait_buy": 5,
+              "loss_executed": 2,
+              "loss_wait": 1
+            },
+            "executed_samples": 2,
+            "executed_wins": 0,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 6
+          },
+          "SELL": {
+            "samples": 7,
+            "wins": 6,
+            "losses": 1,
+            "win_rate": 0.857143,
+            "mean_pips": 8.042857,
+            "best_pips": 20.9,
+            "worst_pips": -7.0,
+            "nearest_distance": 0.1098,
+            "outcome_labels": {
+              "loss_executed": 1,
+              "win_wait_sell": 6
+            },
+            "executed_samples": 1,
+            "executed_wins": 0,
+            "executed_hard_stops": 1,
+            "wait_shadow_samples": 6
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [
+            {
+              "side": "BUY",
+              "samples": 8,
+              "wins": 5,
+              "win_rate": 0.625,
+              "mean_pips": 6.0625,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            },
+            {
+              "side": "SELL",
+              "samples": 7,
+              "wins": 6,
+              "win_rate": 0.857143,
+              "mean_pips": 8.042857,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            }
+          ],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261128T071351722757Z:54732",
+            "distance": 0.1098,
+            "action": "SELL",
+            "outcome_label": "loss_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "SELL",
+              "pnl_yen": -699.9999999997897,
+              "pnl_pips": null,
+              "exit_reason": "hard_stop",
+              "actual_exit_pips": -7.0,
+              "outcome_known_at": "2025-03-10T05:45:00+00:00",
+              "original_horizon_signed_direction_pips": -23.8,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 54734,
+                "exit_bar": "2025-03-10T03:30:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 93.066,
+                "pnl_pips": -7.0,
+                "difference_vs_actual_pips": 0.0
+              }
+            }
+          },
+          {
+            "memory_id": "20261128T070344111301Z:51979",
+            "distance": 0.1796,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-28T13:00:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -21.65,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 20.4
+            }
+          },
+          {
+            "memory_id": "20261128T062155838056Z:53512",
+            "distance": 0.1995,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-19T12:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -9.75,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 8.7
+            }
+          },
+          {
+            "memory_id": "20261128T064337330746Z:7792",
+            "distance": 0.2009,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-04-25T06:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -4.45,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 3.0
+            }
+          },
+          {
+            "memory_id": "20261127T141050083401Z:45760",
+            "distance": 0.2106,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-10-29T18:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -1.8,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 0.7
+            }
+          },
+          {
+            "memory_id": "20261128T100646090502Z:51305",
+            "distance": 0.2186,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-17T12:30:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -22.35,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 20.9
+            }
+          },
+          {
+            "memory_id": "20261128T070344111301Z:51975",
+            "distance": 0.2244,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-28T12:00:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -10.8,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 9.6
+            }
+          },
+          {
+            "memory_id": "20261128T110617004605Z:25990",
+            "distance": 0.2245,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-01-15T19:45:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 5.0,
+              "buy_pnl_pips": 3.8,
+              "sell_pnl_pips": -6.1
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    },
+    {
+      "decision_index": 2,
+      "api_call": {
+        "api_call_index": 2,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 34595,
+        "completion_tokens": 1551,
+        "total_tokens": 36146,
+        "cached_tokens": 0,
+        "reasoning_tokens": 773
+      },
+      "known_at": "2025-03-10T11:30:00+00:00",
+      "origin_index": 54765,
+      "origin_mid": 92.98949999999999,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "レンジ中央（位置0.533）で、直近のスイング安値92.7775から約21pips上にある。直近16本のモメンタムや高値・安値の構造は弱い一方、直近2本は安値から反発し、短期モメンタムもわずかにプラス。下抜けの定着も反転の確認もまだない。",
+      "reason": "弱い構造はSELL材料だが、安値割れ前の追随で反発を受けるリスクがある。BUYも反発継続や戻り高値の回復が未確認。レンジ中央の8本履歴は上昇35.4%、下落31.4%、中央値変動+0.1pipsと方向優位が乏しく、スプレッド0.9pipsに滑り想定0.2pipsを加えると費用後の優位が見込めないため待つ。",
+      "difference_from_expectation": "10:30起点の8本予測は-2.0pipsだが、4本経過時点では+1.55pips。これは途中経過であり、満期前なので予測の成否はまだ評価しない。今回新たに確定した予測や成熟WAITレビューはない。",
+      "learning_update": "新しいWAITレビューはなく、過去の影取引は実際のWAIT損益ゼロと区別して扱う。類似のレンジ中央では、SELL影が満期時に利益でも初回ストップで損失となった例があり、方向予測と執行損益は同じではない。今回は下落構造だけで追わず、安値割れの定着を確認する。過去の影結果も局面差や重複があり、現在の売買を決める証明にはしない。",
+      "opportunity_review": {
+        "buy_case": "直近2本の安値からの反発と短期モメンタムの改善が支え。ただしレンジ中央で、反発の継続や戻り高値の回復は未確認。費用を超える期待幅を見込める根拠が不足する。",
+        "sell_case": "低い戻り高値・安値の構造と16本モメンタムの弱さが支え。ただし直近安値92.7775を割っておらず、足元は反発中。安値割れ後の定着を待たずに売ると、反発リスクに対して見合わない。",
+        "wait_condition": "92.7775を終値で明確に割り、その下で推移すればSELLを再検討する。反発が続き93.02近辺を回復・維持するなら売り優位を見直す。どちらの確認もなくレンジ中央にとどまる間は待つ。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.34,
+        "flat": 0.34,
+        "down": 0.32,
+        "expected_move_pips": 0.5
+      },
+      "actual_forecast_result": {
+        "forecast_origin_index": 54765,
+        "known_at_origin": "2025-03-10T11:30:00+00:00",
+        "horizon_bars": 8,
+        "forecast": {
+          "up": 0.34,
+          "flat": 0.34,
+          "down": 0.32,
+          "expected_move_pips": 0.5
+        },
+        "actual_pips": -4.749999999998522,
+        "outcome": "flat",
+        "absolute_error_pips": 5.249999999998522,
+        "brier": 0.6536
+      },
+      "forecast_feedback_required_review": null,
+      "observed_context": {
+        "market_regime": "range",
+        "market_phase": "range",
+        "regime_volatility": "normal",
+        "range_location_96": "center",
+        "short_trend": "range",
+        "working_trend": "range",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "lower_high",
+        "dow_low_sequence": "lower_low",
+        "dow_trend": "down_structure",
+        "dow_break": "none",
+        "momentum_4": 0.10171,
+        "momentum_16": -1.67987,
+        "momentum_change_4": 0.86946,
+        "body_balance": -0.19591,
+        "upper_wick_ratio": 0.28629,
+        "lower_wick_ratio": 0.19919,
+        "rsi_change": 2.5809,
+        "macd_hist_change": -0.00736,
+        "pullback_atr": 3.2449,
+        "rebound_atr": 3.7108,
+        "regime_volatility_ratio": 1.06345,
+        "regime_medium_direction_score": -0.02591,
+        "regime_long_direction_score": 0.21978,
+        "range_position_96": 0.53349,
+        "dist_range_high_atr": 3.2449,
+        "dist_range_low_atr": 3.7108,
+        "atr_pips": 15.23929,
+        "range_high_96": 93.484,
+        "range_low_96": 92.424,
+        "dist_range_high_pips": 49.45,
+        "dist_range_low_pips": 56.55,
+        "swing_high_16": 93.388,
+        "swing_low_16": 92.7775,
+        "dist_swing_high_pips": 39.85,
+        "dist_swing_low_pips": 21.2,
+        "dow_last_swing_high": 93.2615,
+        "dow_prev_swing_high": 93.4185,
+        "dow_last_swing_low": 92.8815,
+        "dow_prev_swing_low": 93.0605,
+        "dow_invalidation_level": 93.2615,
+        "dist_dow_invalidation_pips": 27.2
+      },
+      "experience_summary": {
+        "memory_count": 1992,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 7,
+            "wins": 3,
+            "losses": 4,
+            "win_rate": 0.428571,
+            "mean_pips": 3.814286,
+            "best_pips": 25.8,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.1537,
+            "outcome_labels": {
+              "loss_wait": 3,
+              "loss_executed": 1,
+              "win_wait_buy": 3
+            },
+            "executed_samples": 1,
+            "executed_wins": 0,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 6
+          },
+          "SELL": {
+            "samples": 8,
+            "wins": 6,
+            "losses": 2,
+            "win_rate": 0.75,
+            "mean_pips": 6.45,
+            "best_pips": 20.4,
+            "worst_pips": -7.0,
+            "nearest_distance": 0.1494,
+            "outcome_labels": {
+              "loss_executed": 1,
+              "win_wait_sell": 6,
+              "loss_wait": 1
+            },
+            "executed_samples": 1,
+            "executed_wins": 0,
+            "executed_hard_stops": 1,
+            "wait_shadow_samples": 7
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [
+            {
+              "side": "BUY",
+              "samples": 7,
+              "wins": 3,
+              "win_rate": 0.428571,
+              "mean_pips": 3.814286,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            },
+            {
+              "side": "SELL",
+              "samples": 8,
+              "wins": 6,
+              "win_rate": 0.75,
+              "mean_pips": 6.45,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            }
+          ],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261128T071351722757Z:54732",
+            "distance": 0.1494,
+            "action": "SELL",
+            "outcome_label": "loss_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "SELL",
+              "pnl_yen": -699.9999999997897,
+              "pnl_pips": null,
+              "exit_reason": "hard_stop",
+              "actual_exit_pips": -7.0,
+              "outcome_known_at": "2025-03-10T05:45:00+00:00",
+              "original_horizon_signed_direction_pips": -23.8,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 54734,
+                "exit_bar": "2025-03-10T03:30:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 93.066,
+                "pnl_pips": -7.0,
+                "difference_vs_actual_pips": 0.0
+              }
+            }
+          },
+          {
+            "memory_id": "20261127T141050083401Z:45756",
+            "distance": 0.1537,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-10-29T17:15:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -6.1,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T062155838056Z:53508",
+            "distance": 0.1675,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-19T11:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -11.0,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 9.8
+            }
+          },
+          {
+            "memory_id": "20261128T064337330746Z:7788",
+            "distance": 0.1963,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-04-25T05:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -11.2,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 10.0
+            }
+          },
+          {
+            "memory_id": "20261127T141008683755Z:34671",
+            "distance": 0.2055,
+            "action": "BUY",
+            "outcome_label": "loss_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "BUY",
+              "pnl_yen": -589.999999999975,
+              "pnl_pips": null,
+              "exit_reason": "review_exit",
+              "actual_exit_pips": -5.9,
+              "outcome_known_at": "2024-05-21T06:45:00+00:00",
+              "original_horizon_signed_direction_pips": -4.4,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 34679,
+                "exit_bar": "2024-05-21T05:45:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 104.08,
+                "pnl_pips": -8.0,
+                "difference_vs_actual_pips": -2.1
+              }
+            }
+          },
+          {
+            "memory_id": "20261128T062155838056Z:53512",
+            "distance": 0.2101,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-19T12:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -9.75,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 8.7
+            }
+          },
+          {
+            "memory_id": "20261128T060618281026Z:46179",
+            "distance": 0.2142,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-11-05T03:00:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 6.35,
+              "buy_pnl_pips": 5.1,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T080255125887Z:27649",
+            "distance": 0.2176,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-02-08T02:30:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 27.1,
+              "buy_pnl_pips": 25.8,
+              "sell_pnl_pips": -8.0
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    },
+    {
+      "decision_index": 3,
+      "api_call": {
+        "api_call_index": 3,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 38565,
+        "completion_tokens": 1611,
+        "total_tokens": 40176,
+        "cached_tokens": 0,
+        "reasoning_tokens": 852
+      },
+      "known_at": "2025-03-10T12:30:00+00:00",
+      "origin_index": 54769,
+      "origin_mid": 92.9015,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "レンジ中央域（位置0.450）で、短期・中期モメンタムはマイナス。高値・安値の切り下げが続き、直近も下押ししている。一方、92.7775の直近スイング安値までは約12.4pipsあり、まだ明確な支持割れはない。レンジ下端92.424までは約47.8pips。",
+      "reason": "売り方向の材料は強まったが、直近安値に近づく局面での追随は反発リスクと費用約0.9pipsに見合う利幅を確保しにくい。買いも下落停止や反転確認がない。支持割れの定着など、執行余地を改善する確認を待つ。",
+      "difference_from_expectation": "10:30起点の8本予測は-2.0pipsに対し実績-7.25pipsで、方向は的中したが下落幅を過小評価。Brier 0.5966は一様予測より良く、同位置履歴ベンチマークより悪い。11:30起点の予測は4本経過で-8.8pipsだが、8本満期前のため評価は保留する。",
+      "learning_update": "成熟した10:30起点WAITの実損益は0。固定リスク影ではSELLが満期まで+6.2pips、初回ストップにかからず終点も+6.2pips、BUYは満期-8.5pips。これは当時の仮想取引で、WAITが誤りだった証明でも、今この価格から売る根拠でもない。当初の「レンジ中央で支持未割れ、追随を避ける」は妥当だった。今回は弱い構造が継続している一方、同じ支持割れ確認はまだなく、確認を待つ判断に適用する。",
+      "opportunity_review": {
+        "buy_case": "直近スイング安値付近からの反発を狙う案はあるが、現状は下落モメンタムが続き、反発の定着や戻り高値回復がない。反転確認までは買わない。",
+        "sell_case": "切り下がる高値・安値と負のモメンタムは売り材料。ただし92.7775の安値をまだ割っておらず、近づく支持に対する追随売りは避ける。終値で明確に割り、下側で維持すれば再検討する。",
+        "wait_condition": "92.7775を終値で明確に割って下側に定着するか、反発して戻り高値帯を回復・維持するまで待つ。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.3,
+        "flat": 0.32,
+        "down": 0.38,
+        "expected_move_pips": -2.5
+      },
+      "actual_forecast_result": {
+        "forecast_origin_index": 54769,
+        "known_at_origin": "2025-03-10T12:30:00+00:00",
+        "horizon_bars": 8,
+        "forecast": {
+          "up": 0.3,
+          "flat": 0.32,
+          "down": 0.38,
+          "expected_move_pips": -2.5
+        },
+        "actual_pips": -26.74999999999983,
+        "outcome": "down",
+        "absolute_error_pips": 24.24999999999983,
+        "brier": 0.5768
+      },
+      "forecast_feedback_required_review": {
+        "forecast_index": 54761,
+        "origin": "2025-03-10T10:30:00+00:00",
+        "resolved_at": "2025-03-10T12:30:00+00:00",
+        "horizon_bars": 8,
+        "predicted_pips": -2.0,
+        "actual_pips": -7.25,
+        "actual_minus_predicted_pips": -5.25,
+        "outcome": "down",
+        "probabilities": {
+          "up": 0.34,
+          "flat": 0.29,
+          "down": 0.37
+        },
+        "brier": 0.5966
+      },
+      "observed_context": {
+        "market_regime": "range",
+        "market_phase": "range",
+        "regime_volatility": "normal",
+        "range_location_96": "center",
+        "short_trend": "range",
+        "working_trend": "range",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "lower_high",
+        "dow_low_sequence": "lower_low",
+        "dow_trend": "down_structure",
+        "dow_break": "none",
+        "momentum_4": -0.61233,
+        "momentum_16": -1.583,
+        "momentum_change_4": -0.72018,
+        "body_balance": -0.1565,
+        "upper_wick_ratio": 0.30859,
+        "lower_wick_ratio": 0.25448,
+        "rsi_change": 13.48779,
+        "macd_hist_change": 0.05298,
+        "pullback_atr": 4.05318,
+        "rebound_atr": 3.32256,
+        "regime_volatility_ratio": 1.07322,
+        "regime_medium_direction_score": -0.12748,
+        "regime_long_direction_score": 0.22251,
+        "range_position_96": 0.45047,
+        "dist_range_high_atr": 4.05318,
+        "dist_range_low_atr": 3.32256,
+        "atr_pips": 14.37143,
+        "range_high_96": 93.484,
+        "range_low_96": 92.424,
+        "dist_range_high_pips": 58.25,
+        "dist_range_low_pips": 47.75,
+        "swing_high_16": 93.2615,
+        "swing_low_16": 92.7775,
+        "dist_swing_high_pips": 36.0,
+        "dist_swing_low_pips": 12.4,
+        "dow_last_swing_high": 93.2615,
+        "dow_prev_swing_high": 93.4185,
+        "dow_last_swing_low": 92.7775,
+        "dow_prev_swing_low": 92.8815,
+        "dow_invalidation_level": 93.2615,
+        "dist_dow_invalidation_pips": 36.0
+      },
+      "experience_summary": {
+        "memory_count": 1994,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 8,
+            "wins": 3,
+            "losses": 5,
+            "win_rate": 0.375,
+            "mean_pips": 1.8,
+            "best_pips": 25.8,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.2171,
+            "outcome_labels": {
+              "direction_ok_timing_loss": 1,
+              "win_wait_buy": 3,
+              "loss_wait": 2,
+              "loss_executed": 2
+            },
+            "executed_samples": 4,
+            "executed_wins": 0,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 5
+          },
+          "SELL": {
+            "samples": 6,
+            "wins": 3,
+            "losses": 3,
+            "win_rate": 0.5,
+            "mean_pips": 0.666667,
+            "best_pips": 8.7,
+            "worst_pips": -7.5,
+            "nearest_distance": 0.1543,
+            "outcome_labels": {
+              "win_wait_sell": 3,
+              "loss_wait": 1,
+              "loss_executed": 2
+            },
+            "executed_samples": 2,
+            "executed_wins": 0,
+            "executed_hard_stops": 2,
+            "wait_shadow_samples": 4
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [
+            {
+              "side": "SELL",
+              "samples": 6,
+              "wins": 3,
+              "win_rate": 0.5,
+              "mean_pips": 0.666667,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            }
+          ],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [
+            {
+              "side": "BUY",
+              "reasons": [
+                "BUY executed memories are all non-positive"
+              ],
+              "executed_n": 4,
+              "executed_wins": 0,
+              "executed_losses": 3,
+              "executed_mean_pips": -5.633333,
+              "wait_shadow_n": 9,
+              "wait_shadow_wins": 3,
+              "wait_shadow_losses": 6,
+              "wait_shadow_mean_pips": -0.077778
+            }
+          ],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261128T062155838056Z:53512",
+            "distance": 0.1543,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-19T12:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -9.75,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 8.7
+            }
+          },
+          {
+            "memory_id": "20261128T070344111301Z:51983",
+            "distance": 0.1678,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-28T14:00:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -8.65,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 7.4
+            }
+          },
+          {
+            "memory_id": "20261128T064337330746Z:7792",
+            "distance": 0.1773,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-04-25T06:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -4.45,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 3.0
+            }
+          },
+          {
+            "memory_id": "20261128T060618281026Z:46159",
+            "distance": 0.2094,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-11-04T22:00:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -3.65,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -0.6
+            }
+          },
+          {
+            "memory_id": "20261128T071351722757Z:54732",
+            "distance": 0.2138,
+            "action": "SELL",
+            "outcome_label": "loss_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "SELL",
+              "pnl_yen": -699.9999999997897,
+              "pnl_pips": null,
+              "exit_reason": "hard_stop",
+              "actual_exit_pips": -7.0,
+              "outcome_known_at": "2025-03-10T05:45:00+00:00",
+              "original_horizon_signed_direction_pips": -23.8,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 54734,
+                "exit_bar": "2025-03-10T03:30:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 93.066,
+                "pnl_pips": -7.0,
+                "difference_vs_actual_pips": 0.0
+              }
+            }
+          },
+          {
+            "memory_id": "20261127T152655863937Z:47338",
+            "distance": 0.2171,
+            "action": "BUY",
+            "outcome_label": "direction_ok_timing_loss",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "BUY",
+              "pnl_yen": -540.0000000000205,
+              "pnl_pips": null,
+              "exit_reason": "review_exit",
+              "actual_exit_pips": -5.4,
+              "outcome_known_at": "2024-11-21T05:15:00+00:00",
+              "original_horizon_signed_direction_pips": 6.95,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 47340,
+                "exit_bar": "2024-11-21T03:00:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 100.911,
+                "pnl_pips": -8.0,
+                "difference_vs_actual_pips": -2.6
+              }
+            }
+          },
+          {
+            "memory_id": "20261128T080255125887Z:27653",
+            "distance": 0.2221,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-02-08T03:30:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 21.1,
+              "buy_pnl_pips": 19.4,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T062155838056Z:53504",
+            "distance": 0.2274,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-19T10:15:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -1.75,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    },
+    {
+      "decision_index": 4,
+      "api_call": {
+        "api_call_index": 4,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 41044,
+        "completion_tokens": 2072,
+        "total_tokens": 43116,
+        "cached_tokens": 0,
+        "reasoning_tokens": 1304
+      },
+      "known_at": "2025-03-10T13:30:00+00:00",
+      "origin_index": 54773,
+      "origin_mid": 92.94200000000001,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "96本レンジの中央（位置0.489）。直近の高値・安値構造は弱く、16本モメンタムもマイナスだが、価格は直近スイング安値92.7775をまだ割っていない。13:15足は92.942で引け、下ヒゲもあり、明確な下抜け定着は未確認。",
+      "reason": "売り方向の材料はあるものの、支持割れ前の追随は反発リスクがある。買いも反発の継続や戻り高値回復が未確認。レンジ中央の8本履歴では中央値変動+0.1pipsで、スプレッド0.8pipsと滑り想定0.2pipsの費用を賄う優位が乏しい。",
+      "difference_from_expectation": "11:30起点の予測は+0.5pips、実績は-4.75pipsで、5pips未満の横ばい判定。実績は予測を5.25pips下回り、Brier値0.6536は一様予測よりわずかに良い一方、同位置の歴史的予測より悪かった。12:30起点の予測は4本経過の途中で、最終評価は保留。",
+      "learning_update": "成熟した11:30起点WAITの実損益は0。仮想SELL影は満期まで+3.6pips、BUY影は-6.1pipsで、どちらも初回ストップにかからず満期決済。関連する10:30起点でもSELL影は+6.2pipsだったが、近接起点で重複の可能性があり独立証拠ではない。SELL影の利益はWAITが誤りだった証明でも、現在の売り根拠でもない。今回も支持割れ未確認という当初の見送り理由を維持する。",
+      "opportunity_review": {
+        "buy_case": "下ヒゲと直近安値からの反発余地はあるが、レンジ中央で反発継続や93.09近辺の回復・維持が確認できない。費用を上回る期待値を見込む根拠は不足。",
+        "sell_case": "高値・安値の切り下げとマイナスの16本モメンタムが材料。ただし92.7775の支持は未割れで、現値からの追随売りは反発を受ける可能性がある。",
+        "wait_condition": "92.7775を終値で明確に割って下側に定着するか、反発して93.09近辺を回復・維持するまで待つ。確認後も費用込みで許容リスクに収まる執行位置を選ぶ。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.32,
+        "flat": 0.36,
+        "down": 0.32,
+        "expected_move_pips": -0.8
+      },
+      "actual_forecast_result": {
+        "forecast_origin_index": 54773,
+        "known_at_origin": "2025-03-10T13:30:00+00:00",
+        "horizon_bars": 8,
+        "forecast": {
+          "up": 0.32,
+          "flat": 0.36,
+          "down": 0.32,
+          "expected_move_pips": -0.8
+        },
+        "actual_pips": -7.4500000000000455,
+        "outcome": "down",
+        "absolute_error_pips": 6.650000000000046,
+        "brier": 0.6943999999999999
+      },
+      "forecast_feedback_required_review": {
+        "forecast_index": 54765,
+        "origin": "2025-03-10T11:30:00+00:00",
+        "resolved_at": "2025-03-10T13:30:00+00:00",
+        "horizon_bars": 8,
+        "predicted_pips": 0.5,
+        "actual_pips": -4.75,
+        "actual_minus_predicted_pips": -5.25,
+        "outcome": "flat",
+        "probabilities": {
+          "up": 0.34,
+          "flat": 0.34,
+          "down": 0.32
+        },
+        "brier": 0.6536
+      },
+      "observed_context": {
+        "market_regime": "range",
+        "market_phase": "range",
+        "regime_volatility": "normal",
+        "range_location_96": "center",
+        "short_trend": "range",
+        "working_trend": "range",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "lower_high",
+        "dow_low_sequence": "higher_low",
+        "dow_trend": "compressing_structure",
+        "dow_break": "none",
+        "momentum_4": 0.29516,
+        "momentum_16": -1.08589,
+        "momentum_change_4": 0.93649,
+        "body_balance": -0.1027,
+        "upper_wick_ratio": 0.23001,
+        "lower_wick_ratio": 0.38904,
+        "rsi_change": -11.81557,
+        "macd_hist_change": 0.07898,
+        "pullback_atr": 3.95003,
+        "rebound_atr": 3.77512,
+        "regime_volatility_ratio": 1.07318,
+        "regime_medium_direction_score": 0.02878,
+        "regime_long_direction_score": 0.22383,
+        "range_position_96": 0.48868,
+        "dist_range_high_atr": 3.95003,
+        "dist_range_low_atr": 3.77512,
+        "atr_pips": 13.72143,
+        "range_high_96": 93.484,
+        "range_low_96": 92.424,
+        "dist_range_high_pips": 54.2,
+        "dist_range_low_pips": 51.8,
+        "swing_high_16": 93.2615,
+        "swing_low_16": 92.7775,
+        "dist_swing_high_pips": 31.95,
+        "dist_swing_low_pips": 16.45,
+        "dow_last_swing_high": 93.0945,
+        "dow_prev_swing_high": 93.2615,
+        "dow_last_swing_low": 92.8015,
+        "dow_prev_swing_low": 92.7775,
+        "dow_invalidation_level": null,
+        "dist_dow_invalidation_pips": null
+      },
+      "experience_summary": {
+        "memory_count": 1995,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 8,
+            "wins": 4,
+            "losses": 4,
+            "win_rate": 0.5,
+            "mean_pips": 4.8125,
+            "best_pips": 25.8,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.1893,
+            "outcome_labels": {
+              "win_wait_buy": 4,
+              "loss_wait": 3,
+              "loss_executed": 1
+            },
+            "executed_samples": 1,
+            "executed_wins": 0,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 7
+          },
+          "SELL": {
+            "samples": 7,
+            "wins": 5,
+            "losses": 2,
+            "win_rate": 0.714286,
+            "mean_pips": 4.971429,
+            "best_pips": 20.4,
+            "worst_pips": -7.5,
+            "nearest_distance": 0.219,
+            "outcome_labels": {
+              "win_wait_sell": 5,
+              "loss_executed": 2
+            },
+            "executed_samples": 2,
+            "executed_wins": 0,
+            "executed_hard_stops": 2,
+            "wait_shadow_samples": 5
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [
+            {
+              "side": "BUY",
+              "samples": 8,
+              "wins": 4,
+              "win_rate": 0.5,
+              "mean_pips": 4.8125,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            },
+            {
+              "side": "SELL",
+              "samples": 7,
+              "wins": 5,
+              "win_rate": 0.714286,
+              "mean_pips": 4.971429,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            }
+          ],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261128T080255125887Z:27653",
+            "distance": 0.1893,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-02-08T03:30:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 21.1,
+              "buy_pnl_pips": 19.4,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T080255125887Z:27649",
+            "distance": 0.1907,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-02-08T02:30:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 27.1,
+              "buy_pnl_pips": 25.8,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T062155838056Z:53508",
+            "distance": 0.219,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-19T11:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -11.0,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 9.8
+            }
+          },
+          {
+            "memory_id": "20261128T080255125887Z:27645",
+            "distance": 0.2283,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-02-08T01:30:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": 1.45,
+              "buy_pnl_pips": -0.3,
+              "sell_pnl_pips": -3.3
+            }
+          },
+          {
+            "memory_id": "20261127T151849366906Z:40464",
+            "distance": 0.2339,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-08-13T14:15:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -14.35,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T064337330746Z:7792",
+            "distance": 0.2361,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-04-25T06:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -4.45,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 3.0
+            }
+          },
+          {
+            "memory_id": "20261128T110617004605Z:25982",
+            "distance": 0.2402,
+            "action": "SELL",
+            "outcome_label": "loss_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "SELL",
+              "pnl_yen": -749.9999999998863,
+              "pnl_pips": null,
+              "exit_reason": "hard_stop",
+              "actual_exit_pips": -7.5,
+              "outcome_known_at": "2024-01-15T18:00:00+00:00",
+              "original_horizon_signed_direction_pips": -2.05,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 25983,
+                "exit_bar": "2024-01-15T15:45:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 97.08699999999999,
+                "pnl_pips": -7.5,
+                "difference_vs_actual_pips": 0.0
+              }
+            }
+          },
+          {
+            "memory_id": "20261128T071351722757Z:54732",
+            "distance": 0.2432,
+            "action": "SELL",
+            "outcome_label": "loss_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "SELL",
+              "pnl_yen": -699.9999999997897,
+              "pnl_pips": null,
+              "exit_reason": "hard_stop",
+              "actual_exit_pips": -7.0,
+              "outcome_known_at": "2025-03-10T05:45:00+00:00",
+              "original_horizon_signed_direction_pips": -23.8,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 54734,
+                "exit_bar": "2025-03-10T03:30:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 93.066,
+                "pnl_pips": -7.0,
+                "difference_vs_actual_pips": 0.0
+              }
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    },
+    {
+      "decision_index": 5,
+      "api_call": {
+        "api_call_index": 5,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 42439,
+        "completion_tokens": 2276,
+        "total_tokens": 44715,
+        "cached_tokens": 0,
+        "reasoning_tokens": 1389
+      },
+      "known_at": "2025-03-10T14:30:00+00:00",
+      "origin_index": 54777,
+      "origin_mid": 92.634,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "レンジ相場は下端側へ移動し、現在値92.634は直近スイング安値92.6635を下回る。直近4本で約30.8pips下落し、モメンタムも悪化しており短期は弱い。一方、レンジ安値92.428までは約20.6pipsあり、支持割れの定着は未確認。急落後で反発リスクも高まっている。",
+      "reason": "弱い勢いとスイング安値割れはSELL材料だが、直近の急落を受けてレンジ下端近くから追随する局面。直近足高値92.782を無効化に使うと約14.8pipsのリスクとなり、レンジ安値までの残り幅との費用込み損益比は十分でない。BUYも下端位置と下ヒゲは候補材料だが、反発継続の確認がないため、両方向とも今は見送る。",
+      "difference_from_expectation": "12:30起点の8本予測は-2.5pipsに対し、実績は-26.75pips。方向は下で一致したが、下落幅を24.25pips過小評価した。確率予測のBrier値0.5768は一様予測より良い一方、歴史ベンチマークより悪い。13:30起点の途中経過-30.8pipsは未満期なので成績評価に含めない。",
+      "learning_update": "12:30起点WAITの実損益は0。固定リスクのSELL影は満期まで+25.5pips、BUY影は-28pipsで、初回ストップには達していない。これは仮想結果であり、WAITが誤りだった証明でも、今回のSELLを保証する根拠でもない。同日の近接起点と重複する可能性もある。今回は前回のレンジ中央から下端へ移り、スイング安値も割った点が新しいが、レンジ支持の割れ定着と費用に見合う執行位置を別途確認する。",
+      "opportunity_review": {
+        "buy_case": "96本レンジ下端側の位置と、直近足の下ヒゲは反発余地を示す。ただし4・16本モメンタムは負で、下端回復や安値切り上げは未確認。反発の確認なしに買うのは急落の勢いに逆らう。",
+        "sell_case": "直近4本で約30.8pips下落し、92.6635のスイング安値を下回ったことが支持材料。反面、レンジ安値92.428は未到達で、直近足高値まで約14.8pipsの逆行余地を見込む必要がある。急落後の追随には優位が足りない。",
+        "wait_condition": "SELLは92.428近辺を明確に割り、下側で定着する動きと、費用込みで許容リスクに収まる自然な無効化位置を確認して再検討する。BUYは安値維持に加えて、92.6635など直近の節目回復と反発継続を確認する。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.25,
+        "flat": 0.27,
+        "down": 0.48,
+        "expected_move_pips": -5.5
+      },
+      "actual_forecast_result": {
+        "forecast_origin_index": 54777,
+        "known_at_origin": "2025-03-10T14:30:00+00:00",
+        "horizon_bars": 8,
+        "forecast": {
+          "up": 0.25,
+          "flat": 0.27,
+          "down": 0.48,
+          "expected_move_pips": -5.5
+        },
+        "actual_pips": 15.050000000000807,
+        "outcome": "up",
+        "absolute_error_pips": 20.550000000000807,
+        "brier": 0.8657999999999999
+      },
+      "forecast_feedback_required_review": {
+        "forecast_index": 54769,
+        "origin": "2025-03-10T12:30:00+00:00",
+        "resolved_at": "2025-03-10T14:30:00+00:00",
+        "horizon_bars": 8,
+        "predicted_pips": -2.5,
+        "actual_pips": -26.75,
+        "actual_minus_predicted_pips": -24.25,
+        "outcome": "down",
+        "probabilities": {
+          "up": 0.3,
+          "flat": 0.32,
+          "down": 0.38
+        },
+        "brier": 0.5768
+      },
+      "observed_context": {
+        "market_regime": "range",
+        "market_phase": "range",
+        "regime_volatility": "normal",
+        "range_location_96": "lower_edge",
+        "short_trend": "mixed",
+        "working_trend": "range",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "lower_high",
+        "dow_low_sequence": "higher_low",
+        "dow_trend": "compressing_structure",
+        "dow_break": "bearish_break",
+        "momentum_4": -1.84195,
+        "momentum_16": -2.03332,
+        "momentum_change_4": -2.08415,
+        "body_balance": -0.40666,
+        "upper_wick_ratio": 0.14674,
+        "lower_wick_ratio": 0.46964,
+        "rsi_change": 0.29813,
+        "macd_hist_change": -0.14504,
+        "pullback_atr": 5.0833,
+        "rebound_atr": 1.23195,
+        "regime_volatility_ratio": 1.00894,
+        "regime_medium_direction_score": 0.04431,
+        "regime_long_direction_score": 0.12732,
+        "range_position_96": 0.19508,
+        "dist_range_high_atr": 5.0833,
+        "dist_range_low_atr": 1.23195,
+        "atr_pips": 16.72143,
+        "range_high_96": 93.484,
+        "range_low_96": 92.428,
+        "dist_range_high_pips": 85.0,
+        "dist_range_low_pips": 20.6,
+        "swing_high_16": 93.0945,
+        "swing_low_16": 92.6635,
+        "dist_swing_high_pips": 46.05,
+        "dist_swing_low_pips": -2.95,
+        "dow_last_swing_high": 93.0765,
+        "dow_prev_swing_high": 93.0945,
+        "dow_last_swing_low": 92.8015,
+        "dow_prev_swing_low": 92.7775,
+        "dow_invalidation_level": null,
+        "dist_dow_invalidation_pips": null
+      },
+      "experience_summary": {
+        "memory_count": 1996,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 7,
+            "wins": 2,
+            "losses": 5,
+            "win_rate": 0.285714,
+            "mean_pips": -2.942857,
+            "best_pips": 14.8,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.2585,
+            "outcome_labels": {
+              "loss_wait": 5,
+              "win_wait_buy": 2
+            },
+            "executed_samples": 0,
+            "executed_wins": 0,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 7
+          },
+          "SELL": {
+            "samples": 8,
+            "wins": 6,
+            "losses": 2,
+            "win_rate": 0.75,
+            "mean_pips": 10.3875,
+            "best_pips": 38.1,
+            "worst_pips": -1.9,
+            "nearest_distance": 0.2161,
+            "outcome_labels": {
+              "loss_executed": 2,
+              "win_wait_sell": 5,
+              "win_executed": 1
+            },
+            "executed_samples": 3,
+            "executed_wins": 1,
+            "executed_hard_stops": 1,
+            "wait_shadow_samples": 5
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [
+            {
+              "side": "SELL",
+              "samples": 8,
+              "wins": 6,
+              "win_rate": 0.75,
+              "mean_pips": 10.3875,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            }
+          ],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [
+            {
+              "side": "BUY",
+              "reasons": [
+                "BUY wait-shadow mean is negative after costs"
+              ],
+              "executed_n": 0,
+              "executed_wins": 0,
+              "executed_losses": 0,
+              "executed_mean_pips": null,
+              "wait_shadow_n": 12,
+              "wait_shadow_wins": 2,
+              "wait_shadow_losses": 10,
+              "wait_shadow_mean_pips": -5.633333
+            }
+          ],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261128T110359789803Z:18408",
+            "distance": 0.2161,
+            "action": "SELL",
+            "outcome_label": "loss_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "SELL",
+              "pnl_yen": -189.99999999991246,
+              "pnl_pips": null,
+              "exit_reason": "review_exit",
+              "actual_exit_pips": -1.9,
+              "outcome_known_at": "2023-09-26T20:45:00+00:00",
+              "original_horizon_signed_direction_pips": -5.55,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 18412,
+                "exit_bar": "2023-09-26T19:00:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 95.36099999999999,
+                "pnl_pips": -7.5,
+                "difference_vs_actual_pips": -5.6
+              }
+            }
+          },
+          {
+            "memory_id": "20261127T150709352109Z:30139",
+            "distance": 0.2585,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-03-15T01:00:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -3.2,
+              "buy_pnl_pips": -4.7,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261127T120926739743Z:35554",
+            "distance": 0.264,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-06-03T10:45:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -7.95,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261125T141950659452Z:2028",
+            "distance": 0.2818,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-01-31T05:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -8.0,
+              "buy_pnl_pips": -15.0,
+              "sell_pnl_pips": 6.7
+            }
+          },
+          {
+            "memory_id": "20261127T151256747099Z:35270",
+            "distance": 0.2991,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-05-29T11:45:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -16.25,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 15.5
+            }
+          },
+          {
+            "memory_id": "20261128T062155838056Z:53528",
+            "distance": 0.3039,
+            "action": "SELL",
+            "outcome_label": "win_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "SELL",
+              "pnl_yen": 1300.0000000000966,
+              "pnl_pips": null,
+              "exit_reason": "hard_stop",
+              "actual_exit_pips": 13.0,
+              "outcome_known_at": "2025-02-19T17:30:00+00:00",
+              "original_horizon_signed_direction_pips": 10.05,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 53534,
+                "exit_bar": "2025-02-19T15:30:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 96.357,
+                "pnl_pips": -7.5,
+                "difference_vs_actual_pips": -20.5
+              }
+            }
+          },
+          {
+            "memory_id": "20261128T061325676871Z:49864",
+            "distance": 0.3353,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-12-27T12:15:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 16.3,
+              "buy_pnl_pips": 14.8,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261127T161719804502Z:51468",
+            "distance": 0.3474,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-21T05:15:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 2.9,
+              "buy_pnl_pips": 1.3,
+              "sell_pnl_pips": -8.0
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    },
+    {
+      "decision_index": 6,
+      "api_call": {
+        "api_call_index": 6,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 46726,
+        "completion_tokens": 2214,
+        "total_tokens": 48940,
+        "cached_tokens": 0,
+        "reasoning_tokens": 1350
+      },
+      "known_at": "2025-03-10T15:30:00+00:00",
+      "origin_index": 54781,
+      "origin_mid": 92.8675,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "レンジ相場の中央やや下（位置0.416）。14:30以降の4本で約23.35pips戻し、直近足も高値圏で引けて短期モメンタムはプラス。一方、16本の勢いはわずかにマイナスで、Dow構造は圧縮中。価格は92.906付近の戻り抵抗をまだ越えておらず、反発継続も失敗も未確定。",
+      "reason": "急反発直後の高値近くで買うと、近い抵抗に対して追随になりやすい。売りは反発の勢いに逆らい、安値切り下げも確認できない。8本同位置の履歴は上昇35.3%、下落31.6%、中央値変動+0.1pipsで方向優位は小さく、費用約0.9pipsを考慮すると現値での執行を見送る。",
+      "difference_from_expectation": "必須レビューの13:30予測は-0.8pipsに対し実績-7.45pipsで、下方向は捉えたが下落幅を小さく見積もった。Brier 0.6944は一様予測より悪く、歴史的予測よりわずかに良い。14:30起点は4本時点で+23.35pipsと予測終値-5.5pipsに反するが、満期前なので未評価。",
+      "learning_update": "新たに成熟した13:30起点WAITの実損益は0。固定リスク影はSELL +6.1pips、BUY -8.5pipsで、いずれも初回ストップに触れず満期決済。11:30・12:30起点のSELL影もプラスだが、同じ下落局面の重複し得る標本で、WAITが誤りだった証明ではない。今回は急落後に下端側から中央へ戻り、直近4本が大幅高という別の進捗があるため、古いSELL影を現在の売り根拠にせず、反発後の確認を待つ。",
+      "opportunity_review": {
+        "buy_case": "急落後の反発とプラスの短期モメンタムが支え。92.906付近を越えて維持すれば、93.03～93.0765方向への続伸余地が見えやすくなる。ただし現値は直近足の高値近くで、上抜け定着は未確認。",
+        "sell_case": "高値切り下げを含む圧縮構造と16本モメンタムの弱さは売り材料。ただし直近は大きく反発し、92.8015の支持を割っていない。現値での追随売りは避ける。",
+        "wait_condition": "買いは92.906付近の上抜け・維持、または92.8015～92.686付近への押しで支持を保つ動きを確認する。売りは反発失敗に続く92.8015割れと下側定着を待つ。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.37,
+        "flat": 0.36,
+        "down": 0.27,
+        "expected_move_pips": 2.0
+      },
+      "actual_forecast_result": {
+        "forecast_origin_index": 54781,
+        "known_at_origin": "2025-03-10T15:30:00+00:00",
+        "horizon_bars": 8,
+        "forecast": {
+          "up": 0.37,
+          "flat": 0.36,
+          "down": 0.27,
+          "expected_move_pips": 2.0
+        },
+        "actual_pips": -16.100000000000136,
+        "outcome": "down",
+        "absolute_error_pips": 18.100000000000136,
+        "brier": 0.7993999999999999
+      },
+      "forecast_feedback_required_review": {
+        "forecast_index": 54773,
+        "origin": "2025-03-10T13:30:00+00:00",
+        "resolved_at": "2025-03-10T15:30:00+00:00",
+        "horizon_bars": 8,
+        "predicted_pips": -0.8,
+        "actual_pips": -7.45,
+        "actual_minus_predicted_pips": -6.65,
+        "outcome": "down",
+        "probabilities": {
+          "up": 0.32,
+          "flat": 0.36,
+          "down": 0.32
+        },
+        "brier": 0.6944
+      },
+      "observed_context": {
+        "market_regime": "range",
+        "market_phase": "range",
+        "regime_volatility": "normal",
+        "range_location_96": "center",
+        "short_trend": "range",
+        "working_trend": "range",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "lower_high",
+        "dow_low_sequence": "higher_low",
+        "dow_trend": "compressing_structure",
+        "dow_break": "none",
+        "momentum_4": 1.33293,
+        "momentum_16": -0.69643,
+        "momentum_change_4": 3.09113,
+        "body_balance": -0.07966,
+        "upper_wick_ratio": 0.16576,
+        "lower_wick_ratio": 0.24582,
+        "rsi_change": 4.68091,
+        "macd_hist_change": 0.0638,
+        "pullback_atr": 3.51927,
+        "rebound_atr": 2.50887,
+        "regime_volatility_ratio": 0.97832,
+        "regime_medium_direction_score": -0.30015,
+        "regime_long_direction_score": 0.40106,
+        "range_position_96": 0.41619,
+        "dist_range_high_atr": 3.51927,
+        "dist_range_low_atr": 2.50887,
+        "atr_pips": 17.51786,
+        "range_high_96": 93.484,
+        "range_low_96": 92.428,
+        "dist_range_high_pips": 61.65,
+        "dist_range_low_pips": 43.95,
+        "swing_high_16": 93.0945,
+        "swing_low_16": 92.4735,
+        "dist_swing_high_pips": 22.7,
+        "dist_swing_low_pips": 39.4,
+        "dow_last_swing_high": 93.0765,
+        "dow_prev_swing_high": 93.0945,
+        "dow_last_swing_low": 92.8015,
+        "dow_prev_swing_low": 92.7775,
+        "dow_invalidation_level": null,
+        "dist_dow_invalidation_pips": null
+      },
+      "experience_summary": {
+        "memory_count": 1997,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 10,
+            "wins": 4,
+            "losses": 6,
+            "win_rate": 0.4,
+            "mean_pips": 0.23,
+            "best_pips": 25.8,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.2275,
+            "outcome_labels": {
+              "loss_executed": 2,
+              "win_wait_buy": 4,
+              "loss_wait": 3,
+              "direction_ok_timing_loss": 1
+            },
+            "executed_samples": 3,
+            "executed_wins": 0,
+            "executed_hard_stops": 1,
+            "wait_shadow_samples": 7
+          },
+          "SELL": {
+            "samples": 5,
+            "wins": 3,
+            "losses": 2,
+            "win_rate": 0.6,
+            "mean_pips": 0.6,
+            "best_pips": 1.8,
+            "worst_pips": -0.6,
+            "nearest_distance": 0.2277,
+            "outcome_labels": {
+              "win_wait_sell": 3,
+              "loss_wait": 2
+            },
+            "executed_samples": 0,
+            "executed_wins": 0,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 5
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [
+            {
+              "side": "BUY",
+              "reasons": [
+                "BUY executed memories are all non-positive"
+              ],
+              "executed_n": 3,
+              "executed_wins": 0,
+              "executed_losses": 3,
+              "executed_mean_pips": -6.5,
+              "wait_shadow_n": 12,
+              "wait_shadow_wins": 4,
+              "wait_shadow_losses": 8,
+              "wait_shadow_mean_pips": -0.7
+            },
+            {
+              "side": "SELL",
+              "reasons": [
+                "SELL wait-shadow mean is negative after costs"
+              ],
+              "executed_n": 0,
+              "executed_wins": 0,
+              "executed_losses": 0,
+              "executed_mean_pips": null,
+              "wait_shadow_n": 12,
+              "wait_shadow_wins": 3,
+              "wait_shadow_losses": 9,
+              "wait_shadow_mean_pips": -3.783333
+            }
+          ],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261127T141008683755Z:34671",
+            "distance": 0.2275,
+            "action": "BUY",
+            "outcome_label": "loss_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "BUY",
+              "pnl_yen": -589.999999999975,
+              "pnl_pips": null,
+              "exit_reason": "review_exit",
+              "actual_exit_pips": -5.9,
+              "outcome_known_at": "2024-05-21T06:45:00+00:00",
+              "original_horizon_signed_direction_pips": -4.4,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 34679,
+                "exit_bar": "2024-05-21T05:45:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 104.08,
+                "pnl_pips": -8.0,
+                "difference_vs_actual_pips": -2.1
+              }
+            }
+          },
+          {
+            "memory_id": "20261128T110359789803Z:18396",
+            "distance": 0.2277,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-09-26T17:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -2.7,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 1.5
+            }
+          },
+          {
+            "memory_id": "20261127T141008683755Z:34675",
+            "distance": 0.2487,
+            "action": "BUY",
+            "outcome_label": "loss_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "BUY",
+              "pnl_yen": -559.9999999998317,
+              "pnl_pips": null,
+              "exit_reason": "review_exit",
+              "actual_exit_pips": -5.6,
+              "outcome_known_at": "2024-05-21T08:00:00+00:00",
+              "original_horizon_signed_direction_pips": -18.25,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 34679,
+                "exit_bar": "2024-05-21T05:45:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 104.079,
+                "pnl_pips": -8.0,
+                "difference_vs_actual_pips": -2.4
+              }
+            }
+          },
+          {
+            "memory_id": "20261128T060618281026Z:46159",
+            "distance": 0.2801,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-11-04T22:00:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -3.65,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -0.6
+            }
+          },
+          {
+            "memory_id": "20261127T150257138810Z:26700",
+            "distance": 0.2911,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-01-25T05:15:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 2.55,
+              "buy_pnl_pips": 1.6,
+              "sell_pnl_pips": -3.8
+            }
+          },
+          {
+            "memory_id": "20261127T222850420526Z:27623",
+            "distance": 0.2916,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-02-07T20:00:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -1.6,
+              "buy_pnl_pips": -2.6,
+              "sell_pnl_pips": 0.4
+            }
+          },
+          {
+            "memory_id": "20261127T223006672026Z:28935",
+            "distance": 0.2968,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-02-27T12:00:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -2.85,
+              "buy_pnl_pips": -3.6,
+              "sell_pnl_pips": 1.8
+            }
+          },
+          {
+            "memory_id": "20261128T120720236885Z:52913",
+            "distance": 0.3127,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-11T06:30:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 11.45,
+              "buy_pnl_pips": 10.4,
+              "sell_pnl_pips": -8.0
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    },
+    {
+      "decision_index": 7,
+      "api_call": {
+        "api_call_index": 7,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 50133,
+        "completion_tokens": 1950,
+        "total_tokens": 52083,
+        "cached_tokens": 0,
+        "reasoning_tokens": 1022
+      },
+      "known_at": "2025-03-10T16:30:00+00:00",
+      "origin_index": 54785,
+      "origin_mid": 92.78450000000001,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "レンジ下半分（位置0.338）で、直近4本のモメンタムは悪化し、Dowも高値・安値切り下げの下向き構造。ただし価格92.7845は直近スイング安値92.4735より約31pips上、レンジ安値92.428より約36pips上にあり、下抜けは未確認。14:45安値からの反発後に押し戻されているが、レンジ内の方向転換とも断定できない。",
+      "reason": "短期の弱さは売り材料だが、支持割れ前の追随で、約0.9pipsのスプレッド・滑り費用を上回る優位は明確でない。買いも反発継続の確認がなく、下向き構造に逆らう。レンジ下半分で値幅の振れも大きいため、どちらにも現時点で費用後の期待値と妥当な無効化位置がそろわず見送る。",
+      "difference_from_expectation": "14:30起点の8本予測は-5.5pipsだったが、実績は+15.05pipsで上昇判定となり、方向を外して20.55pips下振れ予測に対して上振れした。確率予測のBrier値0.8658も一様予測より悪い。15:30起点は8本予測+2.0pipsに対し4本経過で-8.3pipsだが、満期前なので未評価。",
+      "learning_update": "成熟した14:30起点WAITの実損益は0。固定リスクの影ではBUYが+13.6pips、SELLが-15.9pipsで、どちらも初回ストップに達せず満期決済となり、ストップなし終値も同額。利益影はWAITが誤りだった証明ではない。当初は急落後でレンジ下端に近く、売りの無効化幅も大きかった。以後に反発して状況は変わったが、現在は再び下押し中。重複しうる同日影を独立証拠とせず、支持割れ未確認と新たな押し戻しを踏まえ、方向を決め打ちしない。",
+      "opportunity_review": {
+        "buy_case": "レンジ下半分で、92.4735～92.428付近の支持から反発する余地はある。ただし直近4本の勢いは弱まり、安値維持後の切り返しや戻り高値回復がないため、現値で買う根拠は不足。",
+        "sell_case": "高値・安値の切り下げと直近のモメンタム悪化は売り材料。ただし92.4735の直近スイング安値、92.428のレンジ安値はまだ割れておらず、支持近辺への追随売りは反発リスクを伴う。終値での支持割れ・定着を待つ。",
+        "wait_condition": "SELLは92.4735近辺を明確に割り、92.428方向へ下側で推移する確認が必要。BUYは安値帯を保ち、92.85～92.95付近を回復・維持するなど反発継続の証拠が必要。いずれも確認後、費用込みで許容リスクに収まる入口を選ぶ。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.32,
+        "flat": 0.32,
+        "down": 0.36,
+        "expected_move_pips": -2.0
+      },
+      "actual_forecast_result": {
+        "forecast_origin_index": 54785,
+        "known_at_origin": "2025-03-10T16:30:00+00:00",
+        "horizon_bars": 8,
+        "forecast": {
+          "up": 0.32,
+          "flat": 0.32,
+          "down": 0.36,
+          "expected_move_pips": -2.0
+        },
+        "actual_pips": -29.650000000000887,
+        "outcome": "down",
+        "absolute_error_pips": 27.650000000000887,
+        "brier": 0.6144000000000001
+      },
+      "forecast_feedback_required_review": {
+        "forecast_index": 54777,
+        "origin": "2025-03-10T14:30:00+00:00",
+        "resolved_at": "2025-03-10T16:30:00+00:00",
+        "horizon_bars": 8,
+        "predicted_pips": -5.5,
+        "actual_pips": 15.05,
+        "actual_minus_predicted_pips": 20.55,
+        "outcome": "up",
+        "probabilities": {
+          "up": 0.25,
+          "flat": 0.27,
+          "down": 0.48
+        },
+        "brier": 0.8658
+      },
+      "observed_context": {
+        "market_regime": "range",
+        "market_phase": "range",
+        "regime_volatility": "normal",
+        "range_location_96": "lower_half",
+        "short_trend": "range",
+        "working_trend": "range",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "lower_high",
+        "dow_low_sequence": "lower_low",
+        "dow_trend": "down_structure",
+        "dow_break": "none",
+        "momentum_4": -0.47045,
+        "momentum_16": -0.66316,
+        "momentum_change_4": -1.79393,
+        "body_balance": 0.21988,
+        "upper_wick_ratio": 0.26549,
+        "lower_wick_ratio": 0.23309,
+        "rsi_change": -1.36699,
+        "macd_hist_change": 0.13329,
+        "pullback_atr": 3.96478,
+        "rebound_atr": 2.02065,
+        "regime_volatility_ratio": 0.87553,
+        "regime_medium_direction_score": -0.05841,
+        "regime_long_direction_score": 0.34834,
+        "range_position_96": 0.33759,
+        "dist_range_high_atr": 3.96478,
+        "dist_range_low_atr": 2.02065,
+        "atr_pips": 17.64286,
+        "range_high_96": 93.484,
+        "range_low_96": 92.428,
+        "dist_range_high_pips": 69.95,
+        "dist_range_low_pips": 35.65,
+        "swing_high_16": 93.0765,
+        "swing_low_16": 92.4735,
+        "dist_swing_high_pips": 29.2,
+        "dist_swing_low_pips": 31.1,
+        "dow_last_swing_high": 92.9525,
+        "dow_prev_swing_high": 93.0765,
+        "dow_last_swing_low": 92.4735,
+        "dow_prev_swing_low": 92.8015,
+        "dow_invalidation_level": 92.9525,
+        "dist_dow_invalidation_pips": 16.8
+      },
+      "experience_summary": {
+        "memory_count": 1998,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 8,
+            "wins": 2,
+            "losses": 6,
+            "win_rate": 0.25,
+            "mean_pips": -2.475,
+            "best_pips": 11.3,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.1808,
+            "outcome_labels": {
+              "loss_wait": 4,
+              "win_wait_buy": 2,
+              "direction_ok_timing_loss": 2
+            },
+            "executed_samples": 2,
+            "executed_wins": 0,
+            "executed_hard_stops": 1,
+            "wait_shadow_samples": 6
+          },
+          "SELL": {
+            "samples": 7,
+            "wins": 3,
+            "losses": 4,
+            "win_rate": 0.428571,
+            "mean_pips": -0.285714,
+            "best_pips": 9.8,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.1936,
+            "outcome_labels": {
+              "loss_executed": 2,
+              "direction_ok_timing_loss": 1,
+              "loss_wait": 1,
+              "win_wait_sell": 3
+            },
+            "executed_samples": 3,
+            "executed_wins": 0,
+            "executed_hard_stops": 1,
+            "wait_shadow_samples": 4
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [
+            {
+              "side": "BUY",
+              "reasons": [
+                "BUY wait-shadow mean is negative after costs"
+              ],
+              "executed_n": 2,
+              "executed_wins": 0,
+              "executed_losses": 2,
+              "executed_mean_pips": -4.85,
+              "wait_shadow_n": 10,
+              "wait_shadow_wins": 2,
+              "wait_shadow_losses": 8,
+              "wait_shadow_mean_pips": -3.24
+            },
+            {
+              "side": "SELL",
+              "reasons": [
+                "SELL executed memories are all non-positive",
+                "SELL wait-shadow mean is negative after costs"
+              ],
+              "executed_n": 3,
+              "executed_wins": 0,
+              "executed_losses": 3,
+              "executed_mean_pips": -5.3,
+              "wait_shadow_n": 10,
+              "wait_shadow_wins": 3,
+              "wait_shadow_losses": 7,
+              "wait_shadow_mean_pips": -3.41
+            }
+          ],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261128T120720236885Z:52905",
+            "distance": 0.1808,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-11T04:30:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": 6.2,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261127T222850420526Z:27619",
+            "distance": 0.1936,
+            "action": "SELL",
+            "outcome_label": "loss_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "SELL",
+              "pnl_yen": -139.99999999981583,
+              "pnl_pips": null,
+              "exit_reason": "review_exit",
+              "actual_exit_pips": -1.4,
+              "outcome_known_at": "2024-02-07T20:00:00+00:00",
+              "original_horizon_signed_direction_pips": -1.0,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 27627,
+                "exit_bar": "2024-02-07T18:45:00+00:00",
+                "exit_reason": "original_horizon",
+                "exit_price": 96.573,
+                "pnl_pips": -2.3,
+                "difference_vs_actual_pips": -0.9
+              }
+            }
+          },
+          {
+            "memory_id": "20261128T110359789803Z:18392",
+            "distance": 0.2013,
+            "action": "SELL",
+            "outcome_label": "direction_ok_timing_loss",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "SELL",
+              "pnl_yen": -799.999999999983,
+              "pnl_pips": null,
+              "exit_reason": "hard_stop",
+              "actual_exit_pips": -8.0,
+              "outcome_known_at": "2023-09-26T16:30:00+00:00",
+              "original_horizon_signed_direction_pips": 0.85,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 18393,
+                "exit_bar": "2023-09-26T14:15:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 95.486,
+                "pnl_pips": -8.0,
+                "difference_vs_actual_pips": 0.0
+              }
+            }
+          },
+          {
+            "memory_id": "20261127T150257138810Z:26696",
+            "distance": 0.2061,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-01-25T04:15:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -1.2,
+              "buy_pnl_pips": -2.4,
+              "sell_pnl_pips": -0.0
+            }
+          },
+          {
+            "memory_id": "20261128T110359789803Z:18400",
+            "distance": 0.2069,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-09-26T18:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -11.15,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 9.8
+            }
+          },
+          {
+            "memory_id": "20261125T163133006673Z:48357",
+            "distance": 0.2149,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-12-05T19:30:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 12.05,
+              "buy_pnl_pips": 10.6,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T075034438190Z:5253",
+            "distance": 0.2183,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-03-17T19:30:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -18.75,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261125T163736385230Z:51994",
+            "distance": 0.22,
+            "action": "BUY",
+            "outcome_label": "direction_ok_timing_loss",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "BUY",
+              "pnl_yen": -799.999999999983,
+              "pnl_pips": null,
+              "exit_reason": "hard_stop",
+              "actual_exit_pips": -8.0,
+              "outcome_known_at": "2025-01-28T17:00:00+00:00",
+              "original_horizon_signed_direction_pips": 17.15,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 51995,
+                "exit_bar": "2025-01-28T14:45:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 96.943,
+                "pnl_pips": -8.0,
+                "difference_vs_actual_pips": 0.0
+              }
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    },
+    {
+      "decision_index": 8,
+      "api_call": {
+        "api_call_index": 8,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 47845,
+        "completion_tokens": 2068,
+        "total_tokens": 49913,
+        "cached_tokens": 0,
+        "reasoning_tokens": 1224
+      },
+      "known_at": "2025-03-10T17:30:00+00:00",
+      "origin_index": 54789,
+      "origin_mid": 92.7065,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "相場はレンジの下半分（位置0.264）で、Dowは高値・安値切り下げ。直近16本のモメンタムも弱い一方、短期モメンタムはわずかに改善。現在値92.7065はレンジ安値92.428まで27.85pips、直近スイング安値92.4735まで23.3pipsあり、まだ支持割れは確認できない。",
+      "reason": "下向き構造はSELL材料だが、下半分で支持まで距離が縮まり、直近安値の割れ・定着もない。BUYは安値維持後の反発続伸が未確認。8本の同位置履歴は上昇38.0%、下落34.2%、中央値+1.025pipsで、スプレッド0.9pipsと滑り想定0.2pipsを考えると優位は薄い。方向と費用後の期待値が揃わないため待つ。",
+      "difference_from_expectation": "15:30起点の8本予測は+2.0pipsに対し実績-16.1pipsで、方向を外し18.1pips下振れ。Brier 0.7994は一様予測0.6667、歴史ベンチマーク0.7030より悪かった。16:30起点予測の4本経過-7.8pipsは未満期のため、確定結果には含めない。",
+      "learning_update": "成熟したWAITの実損益は0。固定リスクの影ではSELLが満期+15.0pips、BUYが-17.3pipsで、どちらも初回ストップに触れず満期決済。SELL影の利益は当時の見送りが誤りだった証明でも、今の入口を保証する証拠でもない。起点はレンジ中央の反発局面で、現在は下半分へ移動しており同一条件ではない。今回も直近の下落を予測に反映しつつ、下抜け確認なしに追随しない。",
+      "opportunity_review": {
+        "buy_case": "レンジ下半分で安値まで27.85pipsあり、反発余地は残る。ただし直近の高値・安値切り下げと弱い中期モメンタムがあり、安値維持後の反発続伸は未確認。",
+        "sell_case": "Dowの下向き構造と直近16本の弱さが材料。ただし現在値は支持帯へ向かうレンジ内で、92.4735のスイング安値も92.428のレンジ安値も未割れ。支持割れ・定着前の追随は避けたい。",
+        "wait_condition": "SELLは92.4735近辺を明確に下抜けて定着するか、割れ後の戻りが失敗する確認を待つ。BUYは安値帯を保ったうえで、反発が続く確認を待つ。いずれも費用込みで許容リスクに収まる入口がなければ見送る。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.33,
+        "flat": 0.3,
+        "down": 0.37,
+        "expected_move_pips": -2.5
+      },
+      "actual_forecast_result": {
+        "forecast_origin_index": 54789,
+        "known_at_origin": "2025-03-10T17:30:00+00:00",
+        "horizon_bars": 8,
+        "forecast": {
+          "up": 0.33,
+          "flat": 0.3,
+          "down": 0.37,
+          "expected_move_pips": -2.5
+        },
+        "actual_pips": -19.300000000001205,
+        "outcome": "down",
+        "absolute_error_pips": 16.800000000001205,
+        "brier": 0.5958000000000001
+      },
+      "forecast_feedback_required_review": {
+        "forecast_index": 54781,
+        "origin": "2025-03-10T15:30:00+00:00",
+        "resolved_at": "2025-03-10T17:30:00+00:00",
+        "horizon_bars": 8,
+        "predicted_pips": 2.0,
+        "actual_pips": -16.1,
+        "actual_minus_predicted_pips": -18.1,
+        "outcome": "down",
+        "probabilities": {
+          "up": 0.37,
+          "flat": 0.36,
+          "down": 0.27
+        },
+        "brier": 0.7994
+      },
+      "observed_context": {
+        "market_regime": "range",
+        "market_phase": "range",
+        "regime_volatility": "normal",
+        "range_location_96": "lower_half",
+        "short_trend": "range",
+        "working_trend": "range",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "lower_high",
+        "dow_low_sequence": "lower_low",
+        "dow_trend": "down_structure",
+        "dow_break": "none",
+        "momentum_4": -0.46193,
+        "momentum_16": -1.39467,
+        "momentum_change_4": 0.02961,
+        "body_balance": -0.34016,
+        "upper_wick_ratio": 0.34973,
+        "lower_wick_ratio": 0.26053,
+        "rsi_change": 0.46159,
+        "macd_hist_change": -0.04358,
+        "pullback_atr": 4.60448,
+        "rebound_atr": 1.37986,
+        "regime_volatility_ratio": 0.86267,
+        "regime_medium_direction_score": 0.10864,
+        "regime_long_direction_score": 0.07203,
+        "range_position_96": 0.26373,
+        "dist_range_high_atr": 4.60448,
+        "dist_range_low_atr": 1.64932,
+        "atr_pips": 16.88571,
+        "range_high_96": 93.484,
+        "range_low_96": 92.428,
+        "dist_range_high_pips": 77.75,
+        "dist_range_low_pips": 27.85,
+        "swing_high_16": 93.0765,
+        "swing_low_16": 92.4735,
+        "dist_swing_high_pips": 37.0,
+        "dist_swing_low_pips": 23.3,
+        "dow_last_swing_high": 92.9525,
+        "dow_prev_swing_high": 93.0765,
+        "dow_last_swing_low": 92.4735,
+        "dow_prev_swing_low": 92.8015,
+        "dow_invalidation_level": 92.9525,
+        "dist_dow_invalidation_pips": 24.6
+      },
+      "experience_summary": {
+        "memory_count": 1998,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 11,
+            "wins": 6,
+            "losses": 5,
+            "win_rate": 0.545455,
+            "mean_pips": 3.709091,
+            "best_pips": 22.6,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.1605,
+            "outcome_labels": {
+              "loss_wait": 4,
+              "win_wait_buy": 6,
+              "direction_ok_timing_loss": 1
+            },
+            "executed_samples": 1,
+            "executed_wins": 0,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 10
+          },
+          "SELL": {
+            "samples": 4,
+            "wins": 2,
+            "losses": 2,
+            "win_rate": 0.5,
+            "mean_pips": -0.125,
+            "best_pips": 6.0,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.2027,
+            "outcome_labels": {
+              "win_wait_sell": 2,
+              "loss_wait": 1,
+              "direction_ok_timing_loss": 1
+            },
+            "executed_samples": 1,
+            "executed_wins": 0,
+            "executed_hard_stops": 1,
+            "wait_shadow_samples": 3
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [
+            {
+              "side": "BUY",
+              "samples": 11,
+              "wins": 6,
+              "win_rate": 0.545455,
+              "mean_pips": 3.709091,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            }
+          ],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [
+            {
+              "side": "SELL",
+              "reasons": [
+                "SELL wait-shadow mean is negative after costs"
+              ],
+              "executed_n": 1,
+              "executed_wins": 0,
+              "executed_losses": 1,
+              "executed_mean_pips": -8.0,
+              "wait_shadow_n": 13,
+              "wait_shadow_wins": 2,
+              "wait_shadow_losses": 11,
+              "wait_shadow_mean_pips": -5.2
+            }
+          ],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261125T161328305523Z:13960",
+            "distance": 0.1605,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-07-24T12:15:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -26.65,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T120720236885Z:52909",
+            "distance": 0.1787,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-11T05:30:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 12.3,
+              "buy_pnl_pips": 10.8,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261127T161719804502Z:51464",
+            "distance": 0.2027,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-21T04:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -7.75,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 6.0
+            }
+          },
+          {
+            "memory_id": "20261127T223817854118Z:45923",
+            "distance": 0.2052,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-10-31T11:00:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -5.35,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T062155838056Z:53516",
+            "distance": 0.2387,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-19T13:15:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": 1.9,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261127T150709352109Z:30111",
+            "distance": 0.2412,
+            "action": "BUY",
+            "outcome_label": "direction_ok_timing_loss",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "BUY",
+              "pnl_yen": -19.99999999995339,
+              "pnl_pips": null,
+              "exit_reason": "review_exit",
+              "actual_exit_pips": -0.2,
+              "outcome_known_at": "2024-03-14T19:15:00+00:00",
+              "original_horizon_signed_direction_pips": 5.35,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 30118,
+                "exit_bar": "2024-03-14T17:30:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 97.494,
+                "pnl_pips": -8.0,
+                "difference_vs_actual_pips": -7.8
+              }
+            }
+          },
+          {
+            "memory_id": "20261127T152655863937Z:47306",
+            "distance": 0.2455,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-11-20T20:45:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 23.85,
+              "buy_pnl_pips": 22.6,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T061325676871Z:49868",
+            "distance": 0.2469,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-12-27T13:15:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 17.85,
+              "buy_pnl_pips": 16.6,
+              "sell_pnl_pips": -8.0
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    },
+    {
+      "decision_index": 9,
+      "api_call": {
+        "api_call_index": 9,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 52873,
+        "completion_tokens": 1634,
+        "total_tokens": 54507,
+        "cached_tokens": 0,
+        "reasoning_tokens": 853
+      },
+      "known_at": "2025-03-10T18:30:00+00:00",
+      "origin_index": 54793,
+      "origin_mid": 92.488,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "レンジ下端側（位置0.091）で、現在値92.488はレンジ安値92.388まで10pips。高値・安値の切り下げ、負の短中期モメンタム、陰線寄りの値動きから下押しが優勢。ただし支持割れは未確認で、安値圏のため反発リスクも高い。",
+      "reason": "売りは下降構造と弱いモメンタムに沿うが、安値までの余地は10pipsしかなく、終値での支持割れ・定着もない。買いも反転確認がなく、費用約1pipを負って入る優位が不足。支持を割る前の追随売りも、反発を確認しない逆張り買いも見送る。",
+      "difference_from_expectation": "必須レビューの8本予測は-2.0pipsに対し実績-29.65pipsで、下方向は合ったが27.65pips過小評価。Brier 0.6144は一様予測より良いが、直近の重複しうる8本標本では下落幅を小さく見積もる偏りがある。17:30起点は4/8本で-21.85pipsだが、満期前なので未評価。",
+      "learning_update": "成熟WAITの実損益は0。固定リスクのSELL影は+28.9pips、BUY影は-31.0pipsで、どちらも満期決済・ストップ未到達。これは当時の下落方向を示す仮想結果で、WAITが誤りだった証明ではない。起点ではレンジ安値まで35.65pipsあったが、今は10pipsしかなく、現在の追随売り根拠には限定的。今回の急落レビューも方向正解と値幅過小評価を分け、予測の下向き修正はするがエントリー確認の代用にはしない。",
+      "opportunity_review": {
+        "buy_case": "レンジ安値近くの平均回帰余地はあるが、モメンタムは負で高安も切り下がり、反発継続や安値切り上げは未確認。反転の証拠が出るまでは買わない。",
+        "sell_case": "下向き構造と直近の下落は売り材料。ただしレンジ安値92.388は未割れで、現値から約10pipsと近い。終値で割って下側に定着する前の追随は避ける。",
+        "wait_condition": "SELLは92.388を終値で割り、その下で維持する確認と、費用込みで許容リスクに収まる入口を待つ。BUYは安値維持だけでなく、明瞭な反発と戻り高値回復を確認する。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.31,
+        "flat": 0.25,
+        "down": 0.44,
+        "expected_move_pips": -4.0
+      },
+      "actual_forecast_result": {
+        "forecast_origin_index": 54793,
+        "known_at_origin": "2025-03-10T18:30:00+00:00",
+        "horizon_bars": 8,
+        "forecast": {
+          "up": 0.31,
+          "flat": 0.25,
+          "down": 0.44,
+          "expected_move_pips": -4.0
+        },
+        "actual_pips": -3.6000000000001364,
+        "outcome": "flat",
+        "absolute_error_pips": 0.3999999999998636,
+        "brier": 0.8522
+      },
+      "forecast_feedback_required_review": {
+        "forecast_index": 54785,
+        "origin": "2025-03-10T16:30:00+00:00",
+        "resolved_at": "2025-03-10T18:30:00+00:00",
+        "horizon_bars": 8,
+        "predicted_pips": -2.0,
+        "actual_pips": -29.65,
+        "actual_minus_predicted_pips": -27.65,
+        "outcome": "down",
+        "probabilities": {
+          "up": 0.32,
+          "flat": 0.32,
+          "down": 0.36
+        },
+        "brier": 0.6144
+      },
+      "observed_context": {
+        "market_regime": "range",
+        "market_phase": "range",
+        "regime_volatility": "normal",
+        "range_location_96": "lower_edge",
+        "short_trend": "range",
+        "working_trend": "range",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "lower_high",
+        "dow_low_sequence": "lower_low",
+        "dow_trend": "down_structure",
+        "dow_break": "none",
+        "momentum_4": -1.39014,
+        "momentum_16": -0.92888,
+        "momentum_change_4": -0.89389,
+        "body_balance": -0.62448,
+        "upper_wick_ratio": 0.37237,
+        "lower_wick_ratio": 0.22712,
+        "rsi_change": 3.40082,
+        "macd_hist_change": -0.13525,
+        "pullback_atr": 6.33674,
+        "rebound_atr": 0.63622,
+        "regime_volatility_ratio": 0.81439,
+        "regime_medium_direction_score": -0.66225,
+        "regime_long_direction_score": -0.09362,
+        "range_position_96": 0.09124,
+        "dist_range_high_atr": 6.33674,
+        "dist_range_low_atr": 0.63622,
+        "atr_pips": 15.71786,
+        "range_high_96": 93.484,
+        "range_low_96": 92.388,
+        "dist_range_high_pips": 99.6,
+        "dist_range_low_pips": 10.0,
+        "swing_high_16": 92.9525,
+        "swing_low_16": 92.388,
+        "dist_swing_high_pips": 46.45,
+        "dist_swing_low_pips": 10.0,
+        "dow_last_swing_high": 92.9525,
+        "dow_prev_swing_high": 93.0765,
+        "dow_last_swing_low": 92.4735,
+        "dow_prev_swing_low": 92.8015,
+        "dow_invalidation_level": 92.9525,
+        "dist_dow_invalidation_pips": 46.45
+      },
+      "experience_summary": {
+        "memory_count": 1998,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 6,
+            "wins": 4,
+            "losses": 2,
+            "win_rate": 0.666667,
+            "mean_pips": 4.2,
+            "best_pips": 14.8,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.2144,
+            "outcome_labels": {
+              "loss_wait": 2,
+              "win_wait_buy": 4
+            },
+            "executed_samples": 0,
+            "executed_wins": 0,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 6
+          },
+          "SELL": {
+            "samples": 9,
+            "wins": 8,
+            "losses": 1,
+            "win_rate": 0.888889,
+            "mean_pips": 9.311111,
+            "best_pips": 22.6,
+            "worst_pips": -1.9,
+            "nearest_distance": 0.235,
+            "outcome_labels": {
+              "win_wait_sell": 8,
+              "loss_executed": 1
+            },
+            "executed_samples": 1,
+            "executed_wins": 0,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 8
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [
+            {
+              "side": "SELL",
+              "samples": 9,
+              "wins": 8,
+              "win_rate": 0.888889,
+              "mean_pips": 9.311111,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            }
+          ],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [
+            {
+              "side": "BUY",
+              "reasons": [
+                "BUY wait-shadow mean is negative after costs"
+              ],
+              "executed_n": 0,
+              "executed_wins": 0,
+              "executed_losses": 0,
+              "executed_mean_pips": null,
+              "wait_shadow_n": 14,
+              "wait_shadow_wins": 4,
+              "wait_shadow_losses": 10,
+              "wait_shadow_mean_pips": -3.271429
+            }
+          ],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261127T150709352109Z:30139",
+            "distance": 0.2144,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-03-15T01:00:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -3.2,
+              "buy_pnl_pips": -4.7,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T081356456890Z:52623",
+            "distance": 0.2308,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-06T06:00:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 8.65,
+              "buy_pnl_pips": 7.2,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261127T151256747099Z:35270",
+            "distance": 0.235,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-05-29T11:45:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -16.25,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 15.5
+            }
+          },
+          {
+            "memory_id": "20261127T224245617669Z:50696",
+            "distance": 0.2479,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-09T04:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -24.05,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 22.6
+            }
+          },
+          {
+            "memory_id": "20261128T110359789803Z:18408",
+            "distance": 0.2513,
+            "action": "SELL",
+            "outcome_label": "loss_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "SELL",
+              "pnl_yen": -189.99999999991246,
+              "pnl_pips": null,
+              "exit_reason": "review_exit",
+              "actual_exit_pips": -1.9,
+              "outcome_known_at": "2023-09-26T20:45:00+00:00",
+              "original_horizon_signed_direction_pips": -5.55,
+              "initial_stop_shadow": {
+                "status": "simulated",
+                "exit_index": 18412,
+                "exit_bar": "2023-09-26T19:00:00+00:00",
+                "exit_reason": "initial_stop",
+                "exit_price": 95.36099999999999,
+                "pnl_pips": -7.5,
+                "difference_vs_actual_pips": -5.6
+              }
+            }
+          },
+          {
+            "memory_id": "20261127T224245617669Z:50692",
+            "distance": 0.2575,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-09T03:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -6.2,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 4.6
+            }
+          },
+          {
+            "memory_id": "20261127T150709352109Z:30147",
+            "distance": 0.2661,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-03-15T03:00:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -9.4,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 8.0
+            }
+          },
+          {
+            "memory_id": "20261128T081356456890Z:52619",
+            "distance": 0.2775,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-06T05:00:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -10.9,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 9.7
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    },
+    {
+      "decision_index": 10,
+      "api_call": {
+        "api_call_index": 10,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 47693,
+        "completion_tokens": 1661,
+        "total_tokens": 49354,
+        "cached_tokens": 0,
+        "reasoning_tokens": 750
+      },
+      "known_at": "2025-03-10T19:30:00+00:00",
+      "origin_index": 54797,
+      "origin_mid": 92.5135,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "96本レンジの下半分で、Dowは高値・安値切り下げ、16本モメンタムも弱く下向き基調。一方、直近安値92.1515から大きく戻し、最新足は92.5135で引けた。短期モメンタムは改善しており、下落再開も反転定着もまだ確認できない。",
+      "reason": "下向き構造と直近8本の下落はSELL材料だが、急落後に約22.8pips反発した直後で、92.9525の戻り高値も支持帯も未確認のまま。今売ると反発に逆らい、買うには反発継続の証拠が足りない。同位置の8本履歴は中央値+0.35pips、上昇36.1%・下落32.7%と方向優位が薄く、約1.3pipsのスプレッド・滑り費用を考慮すると待機が妥当。",
+      "difference_from_expectation": "必須レビューの8本予測は-2.5pipsに対し実績-19.3pipsで、下方向は的中したが値幅を16.8pips過小評価。Brier値0.5958は一様・履歴ベンチマークより良好。直近8件の平均も実績が予測を約10.4pips下回るが、重複しうる少数例なので今回の方向を機械的に決めない。",
+      "learning_update": "成熟したWAIT影は実損益0。BUY影は-20.8pips、SELL影は+18.0pipsで、いずれも初回ストップに触れず満期決済だった。これは当時の下落継続を示す参考だが、重複しうる単一局面の仮想結果で、WAITが誤りだった証明ではない。起点92.7065からすでに下落し、現在は92.1515から反発しているため同じ入口ではない。下落幅の過小予測は認識する一方、今は反発後の確認を待つ。",
+      "opportunity_review": {
+        "buy_case": "92.1515からの反発と改善した短期モメンタムが材料。ただし最新足の反発だけでは反転定着の確認にならず、戻り高値92.9525も回復していない。高値・安値切り下げと負の16本モメンタムに逆らうため、買いは見送る。",
+        "sell_case": "高値・安値切り下げ、負の16本モメンタム、直近8本の下落が材料。反面、直近安値から大きく反発したばかりで、下落再開や支持割れ定着は未確認。過去のSELL影利益を現在の執行根拠にせず、戻り失敗または安値割れの確認を待つ。",
+        "wait_condition": "SELLは反発後の戻り失敗、または直近安値帯を終値で割って下側に定着する動きを確認する。BUYは反発の続伸と戻り高値の回復・維持を確認する。どちらも費用を上回る余地と許容リスク内の無効化点が揃うまで待つ。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.32,
+        "flat": 0.33,
+        "down": 0.35,
+        "expected_move_pips": -2.0
+      },
+      "actual_forecast_result": {
+        "forecast_origin_index": 54797,
+        "known_at_origin": "2025-03-10T19:30:00+00:00",
+        "horizon_bars": 8,
+        "forecast": {
+          "up": 0.32,
+          "flat": 0.33,
+          "down": 0.35,
+          "expected_move_pips": -2.0
+        },
+        "actual_pips": -11.599999999999966,
+        "outcome": "down",
+        "absolute_error_pips": 9.599999999999966,
+        "brier": 0.6338
+      },
+      "forecast_feedback_required_review": {
+        "forecast_index": 54789,
+        "origin": "2025-03-10T17:30:00+00:00",
+        "resolved_at": "2025-03-10T19:30:00+00:00",
+        "horizon_bars": 8,
+        "predicted_pips": -2.5,
+        "actual_pips": -19.3,
+        "actual_minus_predicted_pips": -16.8,
+        "outcome": "down",
+        "probabilities": {
+          "up": 0.33,
+          "flat": 0.3,
+          "down": 0.37
+        },
+        "brier": 0.5958
+      },
+      "observed_context": {
+        "market_regime": "mixed",
+        "market_phase": "uncertain",
+        "regime_volatility": "normal",
+        "range_location_96": "lower_half",
+        "short_trend": "mixed",
+        "working_trend": "mixed",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "lower_high",
+        "dow_low_sequence": "lower_low",
+        "dow_trend": "down_structure",
+        "dow_break": "none",
+        "momentum_4": 0.15375,
+        "momentum_16": -2.13437,
+        "momentum_change_4": 1.47115,
+        "body_balance": -0.29992,
+        "upper_wick_ratio": 0.26724,
+        "lower_wick_ratio": 0.29451,
+        "rsi_change": -9.18831,
+        "macd_hist_change": -0.00434,
+        "pullback_atr": 5.85142,
+        "rebound_atr": 2.1826,
+        "regime_volatility_ratio": 0.83684,
+        "regime_medium_direction_score": -1.04143,
+        "regime_long_direction_score": -0.27206,
+        "range_position_96": 0.27167,
+        "dist_range_high_atr": 5.85142,
+        "dist_range_low_atr": 2.1826,
+        "atr_pips": 16.58571,
+        "range_high_96": 93.484,
+        "range_low_96": 92.1515,
+        "dist_range_high_pips": 97.05,
+        "dist_range_low_pips": 36.2,
+        "swing_high_16": 92.9525,
+        "swing_low_16": 92.1515,
+        "dist_swing_high_pips": 43.9,
+        "dist_swing_low_pips": 36.2,
+        "dow_last_swing_high": 92.9525,
+        "dow_prev_swing_high": 93.0765,
+        "dow_last_swing_low": 92.4735,
+        "dow_prev_swing_low": 92.8015,
+        "dow_invalidation_level": 92.9525,
+        "dist_dow_invalidation_pips": 43.9
+      },
+      "experience_summary": {
+        "memory_count": 1998,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 9,
+            "wins": 2,
+            "losses": 7,
+            "win_rate": 0.222222,
+            "mean_pips": -0.033333,
+            "best_pips": 31.0,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.1854,
+            "outcome_labels": {
+              "win_wait_buy": 2,
+              "loss_wait": 6,
+              "direction_ok_timing_loss": 1
+            },
+            "executed_samples": 1,
+            "executed_wins": 0,
+            "executed_hard_stops": 1,
+            "wait_shadow_samples": 8
+          },
+          "SELL": {
+            "samples": 6,
+            "wins": 5,
+            "losses": 1,
+            "win_rate": 0.833333,
+            "mean_pips": 12.15,
+            "best_pips": 47.7,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.2182,
+            "outcome_labels": {
+              "win_wait_sell": 5,
+              "loss_executed": 1
+            },
+            "executed_samples": 1,
+            "executed_wins": 0,
+            "executed_hard_stops": 1,
+            "wait_shadow_samples": 5
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [
+            {
+              "side": "BUY",
+              "samples": 9,
+              "wins": 2,
+              "win_rate": 0.222222,
+              "mean_pips": -0.033333,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            },
+            {
+              "side": "SELL",
+              "samples": 6,
+              "wins": 5,
+              "win_rate": 0.833333,
+              "mean_pips": 12.15,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            }
+          ],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261125T161347869354Z:15683",
+            "distance": 0.1854,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-08-17T11:00:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 32.15,
+              "buy_pnl_pips": 31.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261127T224245617669Z:50716",
+            "distance": 0.2182,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-09T09:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -9.05,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 7.9
+            }
+          },
+          {
+            "memory_id": "20261125T163441595612Z:50730",
+            "distance": 0.2448,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-09T12:45:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -17.15,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261127T144137777366Z:4343",
+            "distance": 0.2708,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-03-06T08:00:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -7.45,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 6.0
+            }
+          },
+          {
+            "memory_id": "20261127T161151848181Z:50631",
+            "distance": 0.2866,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-08T12:00:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -18.85,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 17.6
+            }
+          },
+          {
+            "memory_id": "20261128T070956197709Z:54332",
+            "distance": 0.2877,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-03-04T01:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -48.9,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 47.7
+            }
+          },
+          {
+            "memory_id": "20261128T071336770995Z:54609",
+            "distance": 0.2885,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-03-06T22:30:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": 3.35,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261127T150709352109Z:30127",
+            "distance": 0.2998,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-03-14T22:00:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": 2.7,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    },
+    {
+      "decision_index": 11,
+      "api_call": {
+        "api_call_index": 11,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 48650,
+        "completion_tokens": 2326,
+        "total_tokens": 50976,
+        "cached_tokens": 0,
+        "reasoning_tokens": 1407
+      },
+      "known_at": "2025-03-10T20:30:00+00:00",
+      "origin_index": 54801,
+      "origin_mid": 92.452,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "現在値92.452。高値・安値切り下げと弱い16本モメンタムが残り、直近の戻りも失速気味。92.4735の旧スイング安値をわずかに下回るが、レンジ安値92.1515までは約30pipsあり、下抜け定着は未確認。下方向優勢ながら、支持に近いレンジ内で追随売りの余地は限られる。",
+      "reason": "SELLは下向き構造と弱いモメンタムに沿う一方、現足の92.4735下抜けは小幅で、92.1515の支持も残る。無効化を92.6555付近に置くと約20pipsのリスクに対し、支持まで約30pipsで費用約1pipを差し引くと見合う余裕が小さい。BUYも反発継続の確認がなく、両側とも今は執行しない。",
+      "difference_from_expectation": "必須レビューの8本予測は-4.0pips、実績-3.6pipsで値幅は近かったが、実績はflat判定。down確率を0.44、flatを0.25としたためBrier値0.8522は一様予測より悪く、方向確率の配分は不適切だった。19:30起点は4本経過で-6.15pipsだが、満期前のため未評価。",
+      "learning_update": "成熟した18:30起点WAITの実損益は0。固定リスク影はBUY -4.9pips、SELL +2.7pipsで、初回ストップには触れず満期決済。小幅な売り優位を示すだけで、WAITが誤りだった証明でも現在の売り根拠でもない。近接する同日SELL影の利益は同じ下落局面で重複しうる。現在は下落後の戻りから再び弱含むが、安値92.1515まで距離が縮み、当時の下端起点と同一条件ではない。最近の下落予測誤差も重複標本を含むため、確信度を抑えつつ確認を待つ。",
+      "opportunity_review": {
+        "buy_case": "下半分の位置と、92.1515からの反発余地は買い材料。ただし戻り高値92.6555の回復・維持がなく、短中期モメンタムも弱い。反発継続を確認する前の逆張りは見送る。",
+        "sell_case": "高値・安値切り下げ、負の16本モメンタム、旧スイング安値92.4735の小幅下抜けが売り材料。ただしレンジ安値92.1515まで約30pipsで、92.6555を無効化とすればリスク約20pips。下抜けの定着前に追随するには余裕が乏しい。",
+        "wait_condition": "SELLは92.1515近辺を明確に割り、下側で定着するか、割れ後の戻りが失敗する確認を待つ。BUYは92.6555付近を回復・維持し、反発継続を確認する。いずれも費用込みで許容リスクに見合う入口がなければ見送る。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.28,
+        "flat": 0.3,
+        "down": 0.42,
+        "expected_move_pips": -4.5
+      },
+      "actual_forecast_result": null,
+      "forecast_feedback_required_review": {
+        "forecast_index": 54793,
+        "origin": "2025-03-10T18:30:00+00:00",
+        "resolved_at": "2025-03-10T20:30:00+00:00",
+        "horizon_bars": 8,
+        "predicted_pips": -4.0,
+        "actual_pips": -3.6,
+        "actual_minus_predicted_pips": 0.4,
+        "outcome": "flat",
+        "probabilities": {
+          "up": 0.31,
+          "flat": 0.25,
+          "down": 0.44
+        },
+        "brier": 0.8522
+      },
+      "observed_context": {
+        "market_regime": "mixed",
+        "market_phase": "uncertain",
+        "regime_volatility": "normal",
+        "range_location_96": "lower_half",
+        "short_trend": "mixed",
+        "working_trend": "mixed",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "lower_high",
+        "dow_low_sequence": "lower_low",
+        "dow_trend": "down_structure",
+        "dow_break": "none",
+        "momentum_4": -0.37024,
+        "momentum_16": -2.00172,
+        "momentum_change_4": -0.52376,
+        "body_balance": -0.05815,
+        "upper_wick_ratio": 0.35396,
+        "lower_wick_ratio": 0.23669,
+        "rsi_change": -1.82614,
+        "macd_hist_change": 0.17891,
+        "pullback_atr": 6.0473,
+        "rebound_atr": 1.80907,
+        "regime_volatility_ratio": 0.85073,
+        "regime_medium_direction_score": -1.1151,
+        "regime_long_direction_score": -0.54629,
+        "range_position_96": 0.22887,
+        "dist_range_high_atr": 6.09546,
+        "dist_range_low_atr": 1.80907,
+        "atr_pips": 16.61071,
+        "range_high_96": 93.4645,
+        "range_low_96": 92.1515,
+        "dist_range_high_pips": 101.25,
+        "dist_range_low_pips": 30.05,
+        "swing_high_16": 92.881,
+        "swing_low_16": 92.1515,
+        "dist_swing_high_pips": 42.9,
+        "dist_swing_low_pips": 30.05,
+        "dow_last_swing_high": 92.6555,
+        "dow_prev_swing_high": 92.9525,
+        "dow_last_swing_low": 92.1515,
+        "dow_prev_swing_low": 92.4735,
+        "dow_invalidation_level": 92.6555,
+        "dist_dow_invalidation_pips": 20.35
+      },
+      "experience_summary": {
+        "memory_count": 1998,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 10,
+            "wins": 4,
+            "losses": 6,
+            "win_rate": 0.4,
+            "mean_pips": -0.39,
+            "best_pips": 17.3,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.1416,
+            "outcome_labels": {
+              "loss_wait": 4,
+              "win_executed": 2,
+              "win_wait_buy": 2,
+              "loss_executed": 1,
+              "direction_ok_timing_loss": 1
+            },
+            "executed_samples": 4,
+            "executed_wins": 2,
+            "executed_hard_stops": 3,
+            "wait_shadow_samples": 6
+          },
+          "SELL": {
+            "samples": 5,
+            "wins": 3,
+            "losses": 2,
+            "win_rate": 0.6,
+            "mean_pips": 10.74,
+            "best_pips": 47.7,
+            "worst_pips": -2.7,
+            "nearest_distance": 0.2188,
+            "outcome_labels": {
+              "win_wait_sell": 3,
+              "loss_wait": 2
+            },
+            "executed_samples": 0,
+            "executed_wins": 0,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 5
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [
+            {
+              "side": "SELL",
+              "samples": 5,
+              "wins": 3,
+              "win_rate": 0.6,
+              "mean_pips": 10.74,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            }
+          ],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [
+            {
+              "side": "BUY",
+              "reasons": [
+                "BUY wait-shadow mean is negative after costs"
+              ],
+              "executed_n": 4,
+              "executed_wins": 2,
+              "executed_losses": 2,
+              "executed_mean_pips": 3.475,
+              "wait_shadow_n": 11,
+              "wait_shadow_wins": 2,
+              "wait_shadow_losses": 9,
+              "wait_shadow_mean_pips": -5.254545
+            }
+          ],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261125T163441595612Z:50730",
+            "distance": 0.1416,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-09T12:45:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -17.15,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T070956197709Z:54332",
+            "distance": 0.2188,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-03-04T01:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -48.9,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 47.7
+            }
+          },
+          {
+            "memory_id": "20261127T153521906236Z:53585",
+            "distance": 0.2213,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-20T06:30:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -3.15,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 1.7
+            }
+          },
+          {
+            "memory_id": "20261127T224245617669Z:50716",
+            "distance": 0.2439,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-09T09:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -9.05,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 7.9
+            }
+          },
+          {
+            "memory_id": "20261125T160711028298Z:1947",
+            "distance": 0.246,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-01-30T09:00:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": 16.8,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T065518604223Z:27090",
+            "distance": 0.2529,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-01-31T06:45:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": 1.4,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -2.7
+            }
+          },
+          {
+            "memory_id": "20261127T125858422351Z:50076",
+            "distance": 0.2629,
+            "action": "BUY",
+            "outcome_label": "win_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "BUY",
+              "pnl_yen": 1730.0000000001603,
+              "pnl_pips": null,
+              "exit_reason": "decision_budget",
+              "actual_exit_pips": 17.3,
+              "outcome_known_at": "2024-12-31T18:00:00+00:00",
+              "original_horizon_signed_direction_pips": 13.15,
+              "initial_stop_shadow": {
+                "status": "not_comparable"
+              }
+            }
+          },
+          {
+            "memory_id": "20261127T133027936298Z:50076",
+            "distance": 0.2629,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-12-31T17:15:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 13.15,
+              "buy_pnl_pips": 11.6,
+              "sell_pnl_pips": -8.0
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    },
+    {
+      "decision_index": 12,
+      "api_call": {
+        "api_call_index": 12,
+        "purpose": "decision",
+        "model": "gpt-6-luna",
+        "prompt_tokens": 48153,
+        "completion_tokens": 1788,
+        "total_tokens": 49941,
+        "cached_tokens": 0,
+        "reasoning_tokens": 986
+      },
+      "known_at": "2025-03-10T21:30:00+00:00",
+      "origin_index": 54805,
+      "origin_mid": 92.3975,
+      "action": "WAIT",
+      "model_action": null,
+      "market_read": "92.3975。96本レンジの下端側（位置0.194）で、直近4・8・16本はそれぞれ約-5.45、-11.6、-30.9pips。高値切り下げと弱い中期モメンタム、弱気ブレイクが下押しを示す一方、レンジ安値92.1515までは24.6pipsあり、下端からの反発余地も残る。",
+      "reason": "売り方向の材料はあるが、下端近くでの追随となり、反発リスクを伴う。買いも反転継続の確認がない。さらに現在のスプレッド8.9pipsは口座上限3pipsを超えており、費用込みで執行可能な優位がないため見送る。",
+      "difference_from_expectation": "19:30起点の8本予測は-2.0pips、実績は-11.6pips。方向は的中したが下落幅を9.6pips過小評価した。Brier値0.6338は一様予測よりわずかに良い。直近の予測誤差には重複しうる標本が含まれるため、値幅予測を機械的に下方修正しない。",
+      "learning_update": "新たに成熟したWAITの実損益は0。対応する仮想影は、BUYが-17.1pips、SELLが+6.3pipsで、どちらもストップなしの満期結果。売り影の利益は当時のWAITが誤りだった証明ではなく、単一かつ近接局面と重複しうる例。最近の下落幅の過小評価は認識しつつ、現在は急落後の戻りを経て再び弱含む局面であり、下端の確認と費用条件を優先する。20:30起点の途中経過は未満期として確定結果に使わない。",
+      "opportunity_review": {
+        "buy_case": "レンジ下端側にあり、92.1515近辺で下げ止まり、反発が継続するなら平均回帰買いの余地がある。ただし現状は高安切り下げと弱いモメンタムが残り、反転確認はない。",
+        "sell_case": "弱気ブレイク、負の短中期モメンタム、直近の下落継続が売り材料。ただし安値帯に近く、ここからの追随は反発にさらされる。現スプレッドでは費用負担も過大。",
+        "wait_condition": "スプレッドが3pips以下に戻ることが前提。SELLは92.1515近辺を明確に割って下側に定着する確認、BUYは安値を保った反発の継続と戻り高値回復を待つ。条件が揃わなければ見送る。"
+      },
+      "plan": null,
+      "protective_price": null,
+      "updated_expectation": null,
+      "forecast": {
+        "horizon_bars": 8,
+        "up": 0.32,
+        "flat": 0.28,
+        "down": 0.4,
+        "expected_move_pips": -3.5
+      },
+      "actual_forecast_result": null,
+      "forecast_feedback_required_review": {
+        "forecast_index": 54797,
+        "origin": "2025-03-10T19:30:00+00:00",
+        "resolved_at": "2025-03-10T21:30:00+00:00",
+        "horizon_bars": 8,
+        "predicted_pips": -2.0,
+        "actual_pips": -11.6,
+        "actual_minus_predicted_pips": -9.6,
+        "outcome": "down",
+        "probabilities": {
+          "up": 0.32,
+          "flat": 0.33,
+          "down": 0.35
+        },
+        "brier": 0.6338
+      },
+      "observed_context": {
+        "market_regime": "mixed",
+        "market_phase": "uncertain",
+        "regime_volatility": "normal",
+        "range_location_96": "lower_edge",
+        "short_trend": "mixed",
+        "working_trend": "mixed",
+        "parent_trend": "range",
+        "short_parent_alignment": "parent_range",
+        "parent_trade_bias": "range_tactics",
+        "dow_high_sequence": "lower_high",
+        "dow_low_sequence": "higher_low",
+        "dow_trend": "compressing_structure",
+        "dow_break": "bearish_break",
+        "momentum_4": -0.40221,
+        "momentum_16": -2.28044,
+        "momentum_change_4": 0.05166,
+        "body_balance": -0.44444,
+        "upper_wick_ratio": 0.4513,
+        "lower_wick_ratio": 0.22793,
+        "rsi_change": 6.91373,
+        "macd_hist_change": -0.00273,
+        "pullback_atr": 7.53506,
+        "rebound_atr": 1.8155,
+        "regime_volatility_ratio": 0.85585,
+        "regime_medium_direction_score": -1.1124,
+        "regime_long_direction_score": -0.74833,
+        "range_position_96": 0.19416,
+        "dist_range_high_atr": 7.53506,
+        "dist_range_low_atr": 1.8155,
+        "atr_pips": 13.55,
+        "range_high_96": 93.4185,
+        "range_low_96": 92.1515,
+        "dist_range_high_pips": 102.1,
+        "dist_range_low_pips": 24.6,
+        "swing_high_16": 92.776,
+        "swing_low_16": 92.1515,
+        "dist_swing_high_pips": 37.85,
+        "dist_swing_low_pips": 24.6,
+        "dow_last_swing_high": 92.6555,
+        "dow_prev_swing_high": 92.9525,
+        "dow_last_swing_low": 92.406,
+        "dow_prev_swing_low": 92.1515,
+        "dow_invalidation_level": null,
+        "dist_dow_invalidation_pips": null
+      },
+      "experience_summary": {
+        "memory_count": 1998,
+        "similar_count": 15,
+        "winning_playbooks_count": 8,
+        "loss_warnings_count": 8,
+        "outcome_evidence_n": 15,
+        "nearest_side_stats": {
+          "BUY": {
+            "samples": 9,
+            "wins": 4,
+            "losses": 5,
+            "win_rate": 0.444444,
+            "mean_pips": 2.477778,
+            "best_pips": 19.9,
+            "worst_pips": -8.0,
+            "nearest_distance": 0.1838,
+            "outcome_labels": {
+              "loss_wait": 5,
+              "win_wait_buy": 4
+            },
+            "executed_samples": 1,
+            "executed_wins": 0,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 9
+          },
+          "SELL": {
+            "samples": 5,
+            "wins": 5,
+            "losses": 0,
+            "win_rate": 1.0,
+            "mean_pips": 12.8,
+            "best_pips": 21.6,
+            "worst_pips": 0.1,
+            "nearest_distance": 0.2164,
+            "outcome_labels": {
+              "win_wait_sell": 3,
+              "win_executed": 2
+            },
+            "executed_samples": 2,
+            "executed_wins": 2,
+            "executed_hard_stops": 0,
+            "wait_shadow_samples": 3
+          }
+        },
+        "opportunity_entry_gate": {
+          "leading_side": null,
+          "candidates": [],
+          "blocked_candidates": [
+            {
+              "side": "BUY",
+              "samples": 9,
+              "wins": 4,
+              "win_rate": 0.444444,
+              "mean_pips": 2.477778,
+              "reason": "parent range edge auto-entry requires very clean nearest evidence with no losing nearest sample"
+            },
+            {
+              "side": "SELL",
+              "samples": 5,
+              "wins": 5,
+              "win_rate": 1.0,
+              "mean_pips": 12.8,
+              "reason": "parent range only allows automatic probes at the matching range edge"
+            }
+          ],
+          "policy": "enter only when nearest side stats show a clear positive edge aligned with parent-trend context"
+        },
+        "evidence_probe": {
+          "side": null,
+          "reason": "insufficient positive edge in nearest matured memories"
+        },
+        "loss_avoidance": {
+          "avoid_sides": [],
+          "policy": "avoid copying sides whose nearest matured memories are loss-dominant"
+        },
+        "nearest_refs": [
+          {
+            "memory_id": "20261127T145235009224Z:14652",
+            "distance": 0.1838,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-08-02T17:15:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": -5.35,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261128T081732917989Z:54610",
+            "distance": 0.1977,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-03-06T22:45:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": 11.05,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261125T152959045928Z:50632",
+            "distance": 0.2164,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-01-08T12:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -18.4,
+              "buy_pnl_pips": -8.0,
+              "sell_pnl_pips": 17.4
+            }
+          },
+          {
+            "memory_id": "20261128T070758697037Z:52585",
+            "distance": 0.2275,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2025-02-05T20:30:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 13.2,
+              "buy_pnl_pips": 12.1,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261125T150028667410Z:2024",
+            "distance": 0.2304,
+            "action": "SELL",
+            "outcome_label": "win_executed",
+            "outcome": {
+              "type": "executed_trade",
+              "side": "SELL",
+              "pnl_yen": 186.00000000002126,
+              "pnl_pips": null,
+              "exit_reason": "decision_budget",
+              "actual_exit_pips": 18.6,
+              "outcome_known_at": "2023-01-31T06:45:00+00:00",
+              "original_horizon_signed_direction_pips": 22.8,
+              "initial_stop_shadow": {
+                "status": "not_comparable"
+              }
+            }
+          },
+          {
+            "memory_id": "20261125T141950659452Z:2024",
+            "distance": 0.2304,
+            "action": "WAIT",
+            "outcome_label": "win_wait_sell",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-01-31T04:15:00+00:00",
+              "classification": "sell_positive",
+              "actual_midpoint_pips": -22.8,
+              "buy_pnl_pips": -15.0,
+              "sell_pnl_pips": 21.6
+            }
+          },
+          {
+            "memory_id": "20261127T151256747099Z:35290",
+            "distance": 0.234,
+            "action": "WAIT",
+            "outcome_label": "win_wait_buy",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2024-05-29T16:45:00+00:00",
+              "classification": "buy_positive",
+              "actual_midpoint_pips": 13.9,
+              "buy_pnl_pips": 12.7,
+              "sell_pnl_pips": -8.0
+            }
+          },
+          {
+            "memory_id": "20261127T144137777366Z:4339",
+            "distance": 0.2358,
+            "action": "WAIT",
+            "outcome_label": "loss_wait",
+            "outcome": {
+              "type": "wait_shadow",
+              "outcome_known_at": "2023-03-06T07:00:00+00:00",
+              "classification": "neither_positive",
+              "actual_midpoint_pips": 0.05,
+              "buy_pnl_pips": -1.4,
+              "sell_pnl_pips": -8.0
+            }
+          }
+        ]
+      },
+      "guards": {
+        "experience_loss_guard": null,
+        "winning_playbook_gate": null,
+        "parent_context_guard": null,
+        "opportunity_probe_guard": null
+      }
+    }
+  ],
+  "trades": [],
+  "post_exit_reviews": []
+}

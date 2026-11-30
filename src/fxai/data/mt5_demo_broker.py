@@ -50,6 +50,48 @@ class DemoBroker:
         # Keep blocked until caller explicitly reconciles broker state.
         return result
 
+    def reconcile(self):
+        """Confirm successful requests against broker state; ambiguity stays blocked."""
+        import json
+        pending = self.journal.pending()
+        if pending is None:
+            self.blocked = False
+            return None
+        intent_id, request_json, result_json = pending
+        request = json.loads(request_json)
+        result = json.loads(result_json) if result_json else None
+        if not result or result.get("retcode") != mt5.TRADE_RETCODE_DONE:
+            raise RuntimeError("Unknown or incomplete execution; manual reconciliation required")
+        _, s, _, positions = self.snapshot()
+        tolerance = 10 ** (-s.digits) / 2
+        if request["action"] == mt5.TRADE_ACTION_SLTP:
+            if len(positions) != 1 or positions[0].ticket != request["position"] or abs(positions[0].sl-request["sl"]) > tolerance:
+                raise RuntimeError("Stop modification not confirmed")
+            evidence = {"position": positions[0]._asdict()}
+        else:
+            deals = mt5.history_deals_get(ticket=int(result["order"]))
+            if not deals:
+                raise RuntimeError("Execution history unavailable")
+            matches = [d for d in deals if d.ticket == result["deal"] and d.symbol == self.symbol and d.magic == self.magic]
+            if len(matches) != 1:
+                raise RuntimeError("Execution deal not confirmed")
+            deal = matches[0]
+            if abs(deal.volume-request["volume"]) > 1e-8 or deal.type != request["type"]:
+                raise RuntimeError("Execution mismatch")
+            if "position" in request:
+                if positions or deal.entry != mt5.DEAL_ENTRY_OUT or deal.position_id != request["position"]:
+                    raise RuntimeError("Exit not confirmed")
+            else:
+                if len(positions) != 1 or deal.entry != mt5.DEAL_ENTRY_IN:
+                    raise RuntimeError("Entry not confirmed")
+                p = positions[0]
+                if p.identifier != deal.position_id or p.type != request["type"] or abs(p.volume-request["volume"]) > 1e-8 or abs(p.sl-request["sl"]) > tolerance:
+                    raise RuntimeError("Entry position mismatch")
+            evidence = {"deal": deal._asdict(), "positions": [p._asdict() for p in positions]}
+        self.journal.reconcile(intent_id, evidence)
+        self.blocked = False
+        return evidence
+
     def entry(self, action, risk_pips, virtual_equity):
         a,s,q,positions=self.snapshot()
         if positions or action not in ("BUY","SELL"):

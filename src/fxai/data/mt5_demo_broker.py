@@ -2,16 +2,20 @@
 import math
 import time
 import MetaTrader5 as mt5
+from .demo_order_journal import DemoOrderJournal
 
 class DemoBroker:
     symbol = "AUDJPY"
     magic = 261201
     units = 10000
 
-    def __init__(self, login, offset_hours=2):
+    def __init__(self, login, offset_hours=2, journal_path=None):
         self.login = int(login)
         self.offset = offset_hours * 3600
-        self.blocked = False
+        if journal_path is None:
+            raise ValueError('Persistent journal path required')
+        self.journal = DemoOrderJournal(journal_path)
+        self.blocked = self.journal.pending() is not None
 
     def snapshot(self):
         a, t = mt5.account_info(), mt5.terminal_info()
@@ -31,14 +35,16 @@ class DemoBroker:
         return a,s,q,positions
 
     def _send(self, request):
-        if self.blocked:
+        if self.blocked or self.journal.pending() is not None:
             raise RuntimeError("Reconciliation required; no automatic retry")
         check=mt5.order_check(request)
         if check is None or check.retcode!=0:
             raise RuntimeError(f"Order check rejected: {check}")
         self.snapshot()
+        intent_id = self.journal.begin(request)
         self.blocked=True
         result=mt5.order_send(request)
+        self.journal.record_result(intent_id, None if result is None else {k: v for k, v in result._asdict().items() if k != 'request'})
         if result is None or result.retcode!=mt5.TRADE_RETCODE_DONE:
             raise RuntimeError(f"Order outcome requires reconciliation: {result}")
         # Keep blocked until caller explicitly reconciles broker state.

@@ -4,6 +4,10 @@ import time
 import MetaTrader5 as mt5
 from .demo_order_journal import DemoOrderJournal
 
+class DemoOrderRejected(RuntimeError):
+    """A locally rejected request; no order was sent."""
+
+
 class DemoBroker:
     symbol = "AUDJPY"
     magic = 261201
@@ -24,6 +28,8 @@ class DemoBroker:
         a, t = mt5.account_info(), mt5.terminal_info()
         if not a or not t or a.login != self.login or a.server != "OANDA-Japan MT5 Demo" or a.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
             raise RuntimeError("Expected pinned OANDA demo account")
+        if a.currency != "JPY":
+            raise RuntimeError("Virtual account requires JPY-denominated broker account")
         if not (t.connected and t.trade_allowed and not t.tradeapi_disabled and a.trade_allowed and a.trade_expert):
             raise RuntimeError("Trading unavailable")
         s, q = mt5.symbol_info(self.symbol), mt5.symbol_info_tick(self.symbol)
@@ -44,7 +50,7 @@ class DemoBroker:
             raise RuntimeError("Reconciliation required; no automatic retry")
         check=mt5.order_check(request)
         if check is None or check.retcode!=0:
-            raise RuntimeError(f"Order check rejected: {check}")
+            raise DemoOrderRejected(f"Order check rejected: {check}")
         _, _, _, positions = self.snapshot()
         if "position" in request:
             if len(positions) != 1 or positions[0].ticket != request["position"]:
@@ -60,6 +66,7 @@ class DemoBroker:
             metadata["decision_context"] = self.decision_context
         intent_id = self.journal.begin({**request, **metadata})
         self.blocked=True
+        self.snapshot()  # Recheck the pinned demo immediately before the send.
         result=mt5.order_send(request)
         self.journal.record_result(intent_id, None if result is None else {k: v for k, v in result._asdict().items() if k != 'request'})
         if result is None or result.retcode!=mt5.TRADE_RETCODE_DONE:
@@ -82,9 +89,22 @@ class DemoBroker:
         _, s, _, positions = self.snapshot()
         tolerance = 10 ** (-s.digits) / 2
         if request["action"] == mt5.TRADE_ACTION_SLTP:
-            if len(positions) != 1 or positions[0].ticket != request["position"] or abs(positions[0].sl-request["sl"]) > tolerance:
-                raise RuntimeError("Stop modification not confirmed")
-            evidence = {"position": positions[0]._asdict()}
+            identifier = request.get("position_identifier")
+            if positions:
+                if len(positions) != 1 or (positions[0].identifier != identifier if identifier is not None else positions[0].ticket != request["position"]) or abs(positions[0].sl-request["sl"]) > tolerance:
+                    raise RuntimeError("Stop modification not confirmed")
+                evidence = {"position": positions[0]._asdict()}
+            else:
+                if identifier is None:
+                    raise RuntimeError("Missing stop position identifier")
+                related = mt5.history_deals_get(position=int(identifier))
+                if not related:
+                    raise RuntimeError("Stop closure history unavailable")
+                entries = [d for d in related if d.entry == mt5.DEAL_ENTRY_IN]
+                exits = [d for d in related if d.entry == mt5.DEAL_ENTRY_OUT]
+                if not entries or not exits or any(d.symbol != self.symbol or d.magic != self.magic for d in entries+exits) or abs(sum(d.volume for d in entries)-sum(d.volume for d in exits))>1e-8:
+                    raise RuntimeError("Stop closure not confirmed")
+                evidence = {"closed_deals":[d._asdict() for d in exits]}
         else:
             deals = mt5.history_deals_get(ticket=int(result["order"]))
             if not deals:
@@ -132,9 +152,9 @@ class DemoBroker:
         if not math.isfinite(risk_pips) or not 0<risk_pips<=100:
             raise RuntimeError("Invalid risk")
         if not math.isfinite(virtual_equity) or virtual_equity<=90000:
-            raise RuntimeError("Virtual drawdown limit")
+            raise DemoOrderRejected("Virtual drawdown limit")
         if q.ask-q.bid>0.03:
-            raise RuntimeError("Spread too wide")
+            raise DemoOrderRejected("Spread too wide")
         buy=action=="BUY"
         side=mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL
         price=q.ask if buy else q.bid
@@ -143,7 +163,7 @@ class DemoBroker:
             raise RuntimeError("Invalid volume")
         margin=mt5.order_calc_margin(side,self.symbol,volume,price)
         if margin is None or not math.isfinite(margin) or margin<0 or margin>virtual_equity or risk_pips*100>virtual_equity-90000:
-            raise RuntimeError("Virtual capital limit")
+            raise DemoOrderRejected("Virtual capital limit")
         stop=round(price+(-1 if buy else 1)*risk_pips*0.01,s.digits)
         return self._send(dict(action=mt5.TRADE_ACTION_DEAL,symbol=self.symbol,volume=volume,type=side,price=price,sl=stop,deviation=10,type_filling=mt5.ORDER_FILLING_IOC,type_time=mt5.ORDER_TIME_GTC,magic=self.magic))
 
@@ -155,8 +175,8 @@ class DemoBroker:
         stop=round(float(stop),s.digits)
         buy=p.type==mt5.POSITION_TYPE_BUY
         if not math.isfinite(stop) or stop<=0 or not p.sl or (buy and not p.sl<stop<q.bid) or (not buy and not q.ask<stop<p.sl):
-            raise RuntimeError("Stop must tighten")
-        return self._send(dict(action=mt5.TRADE_ACTION_SLTP,symbol=self.symbol,position=ticket,sl=stop,tp=p.tp,magic=self.magic))
+            raise DemoOrderRejected("Stop must tighten")
+        return self._send(dict(action=mt5.TRADE_ACTION_SLTP,symbol=self.symbol,position=ticket,sl=stop,tp=p.tp,magic=self.magic), position_identifier=p.identifier)
 
     def exit(self,ticket):
         _,s,q,positions=self.snapshot()

@@ -16,7 +16,7 @@ from fxai.data.demo_virtual_account import VirtualAccount
 from fxai.data.demo_trader_state import TraderState
 from fxai.data.demo_history_sync import synchronize
 from fxai.data.demo_wake import WakeMonitor
-from fxai.data.demo_trade_cycle import run_cycle
+from fxai.data.demo_trade_cycle import run_cycle, configure_recovery
 from fxai.data.mt5_live import load_mt5_m15_candles
 from fxai.research.live_trader_context import build_live_packet
 from fxai.research.trader_replay import SYSTEM_PROMPT, ACTIVE_OPPORTUNITY_PROMPT, ReplayConfig, validate_decision
@@ -46,6 +46,7 @@ def main():
     broker=DemoBroker(args.login,args.offset,str(folder/"orders.sqlite"))
     account=VirtualAccount(str(folder/"account.sqlite"),args.login)
     state=TraderState(folder/"state.json",args.login)
+    configure_recovery(broker,state)
     wake=WakeMonitor()
     memories=load_experience_bank(ROOT/"research"/"trader_replays")
     llm=LLMConfig.from_env()
@@ -63,6 +64,8 @@ def main():
         while calls<args.max_calls:
             if not mt5.initialize():
                 raise RuntimeError("MT5 connection failed")
+            if broker.journal.pending() is not None:
+                broker.reconcile()
             funds=synchronize(broker,state,account,history_start=history_start)
             _,_,q,positions=broker.snapshot()
             position=positions[0] if positions else None
@@ -80,6 +83,8 @@ def main():
                 packet=build_live_packet(candles,now=now,bid=q.bid,ask=q.ask,
                     position=state.observed_position(position,now.isoformat()) if position else None,
                     account=funds,memories=memories,recent_thoughts=state.data["recent"],notifications=events)
+                context=packet["context"]
+                bounds=(context["range_low_96"],context["range_high_96"])
                 wake.called(time.monotonic())
                 future=pool.submit(generate_json_with_usage,prompt,json.dumps(packet,ensure_ascii=False,allow_nan=False),llm)
                 while not future.done():
@@ -101,6 +106,8 @@ def main():
                     execution=run_cycle(broker,state,account,result.payload,config,
                         position.ticket if position else None,packet)
                     funds=synchronize(broker,state,account,history_start=history_start)
+                    if execution.get("refresh_required"):
+                        queued.append({"event":"position_changed_during_decision"})
                 record={"decision":decision,"wake_events":events,"account":funds,"execution":execution,"orders_sent":int(bool(execution and execution.get("execution"))),"usage":result.usage}
                 with (folder/"preview.jsonl").open("a",encoding="utf-8") as f:
                     f.write(json.dumps(record,ensure_ascii=False,allow_nan=False)+"\n")

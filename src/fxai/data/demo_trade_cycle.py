@@ -2,6 +2,7 @@
 from functools import partial
 from fxai.data.demo_decision_executor import execute_decision
 from fxai.data.demo_recovery import apply_execution
+from fxai.data.mt5_demo_broker import DemoOrderRejected
 from fxai.research.trader_replay import validate_decision
 
 
@@ -33,6 +34,8 @@ def run_cycle(broker, state, account, raw, config, expected_ticket, packet):
     broker.decision_context = decision
     try:
         result = execute_decision(broker,raw,config,funds["equity_yen"],expected_ticket)
+    except DemoOrderRejected as exc:
+        result = {"execution": None, "note": str(exc), "rejected_before_send": True}
     finally:
         broker.decision_context = None
     if decision["action"] == "HOLD" and not result["execution"]:

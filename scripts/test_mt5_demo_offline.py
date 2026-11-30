@@ -98,6 +98,55 @@ class RecoveryTests(unittest.TestCase):
         self.assertIsNone(self.broker.journal.pending())
         self.assertEqual(self.state.data["applied_intents"],[i])
 
+    def test_missing_order_history_recovers_by_position(self):
+        self.pending_entry()
+        self.deal.order=701
+        def history(*args, **kwargs):
+            return [self.deal] if kwargs.get("position")==501 else ()
+        with patch.object(fake,"history_deals_get",side_effect=history):
+            self.broker.reconcile()
+        self.assertEqual(self.state.data["position"]["identifier"],501)
+        self.assertIsNone(self.broker.journal.pending())
+        fake.order_send.assert_not_called()
+
+    def test_history_delay_retries_reads_only(self):
+        self.pending_entry()
+        self.deal.order=701
+        attempts=[]
+        def history(*args, **kwargs):
+            if "ticket" in kwargs:
+                attempts.append(kwargs["ticket"])
+                if len(attempts)==2:
+                    return [self.deal]
+            return ()
+        with patch.object(fake,"history_deals_get",side_effect=history), patch("fxai.data.mt5_demo_broker.time.sleep"):
+            self.broker.reconcile()
+        self.assertEqual(attempts,[701,701])
+        self.assertIsNone(self.broker.journal.pending())
+        fake.order_send.assert_not_called()
+
+    def test_unmatched_history_never_acknowledges_or_resends(self):
+        intent=self.pending_entry()
+        self.deal.order=999
+        def history(*args, **kwargs):
+            return () if "ticket" in kwargs else [self.deal]
+        with patch.object(fake,"history_deals_get",side_effect=history), patch("fxai.data.mt5_demo_broker.time.sleep"):
+            with self.assertRaisesRegex(RuntimeError,"Pending intent retained"):
+                self.broker.reconcile()
+        self.assertEqual(self.broker.journal.pending()[0],intent)
+        self.assertIsNone(self.state.data["position"])
+        fake.order_send.assert_not_called()
+
+    def test_missing_order_and_position_history_recovers_by_range(self):
+        self.pending_entry()
+        self.deal.order=701
+        def history(*args, **kwargs):
+            return [self.deal] if args and kwargs.get("group")=="AUDJPY" else ()
+        with patch.object(fake,"history_deals_get",side_effect=history):
+            self.broker.reconcile()
+        self.assertIsNone(self.broker.journal.pending())
+        fake.order_send.assert_not_called()
+
     def test_entry_immediately_closed(self):
         self.pending_entry()
         self.broker.snapshot.return_value=(None,Record(digits=3),None,[])

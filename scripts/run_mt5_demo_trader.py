@@ -54,7 +54,7 @@ def main():
     memories=load_experience_bank(ROOT/"research"/"trader_replays")
     llm=LLMConfig.from_env()
     prompt=SYSTEM_PROMPT+"\n"+ACTIVE_OPPORTUNITY_PROMPT+"\n"+LEARNING_PROMPT
-    config=ReplayConfig(forecast_horizon=8,max_risk_pips=100)
+    config=ReplayConfig(forecast_horizon=8,max_risk_pips=100,units=10000,max_drawdown_yen=10000)
     history_file=folder/"history_start.txt"
     if not history_file.exists():
         start=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=1)
@@ -97,7 +97,7 @@ def main():
                     live_candle_note="M1 and forming M15 are broker BID bars; recorded spread is not historical ASK OHLC.")
                 context=packet["context"]
                 learning.mature(state,m1,now=now,offset=broker.offset,config=config)
-                previous=state.data["recent"][-1]["known_at"] if state.data["recent"] else None
+                previous=state.data["recent"][-1].get("known_at") if state.data["recent"] else None
                 packet.update(learning.packet(context,now,previous))
                 packet=model_evidence_packet(packet)
                 bounds=(context["range_low_96"],context["range_high_96"])

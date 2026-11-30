@@ -16,6 +16,8 @@ class DemoBroker:
             raise ValueError('Persistent journal path required')
         self.journal = DemoOrderJournal(journal_path)
         self.blocked = self.journal.pending() is not None
+        self.decision_context = None
+        self.before_reconcile = None
 
     def snapshot(self):
         a, t = mt5.account_info(), mt5.terminal_info()
@@ -40,8 +42,20 @@ class DemoBroker:
         check=mt5.order_check(request)
         if check is None or check.retcode!=0:
             raise RuntimeError(f"Order check rejected: {check}")
-        self.snapshot()
-        intent_id = self.journal.begin({**request, **({"position_identifier": int(position_identifier)} if position_identifier is not None else {})})
+        _, _, _, positions = self.snapshot()
+        if "position" in request:
+            if len(positions) != 1 or positions[0].ticket != request["position"]:
+                raise RuntimeError("Position changed before send")
+            if position_identifier is not None and positions[0].identifier != position_identifier:
+                raise RuntimeError("Position identifier changed before send")
+            if request["action"] == mt5.TRADE_ACTION_DEAL and abs(positions[0].volume-request["volume"]) > 1e-8:
+                raise RuntimeError("Position volume changed before send")
+        elif positions:
+            raise RuntimeError("Unexpected position before entry")
+        metadata = {"position_identifier": int(position_identifier)} if position_identifier is not None else {}
+        if self.decision_context is not None:
+            metadata["decision_context"] = self.decision_context
+        intent_id = self.journal.begin({**request, **metadata})
         self.blocked=True
         result=mt5.order_send(request)
         self.journal.record_result(intent_id, None if result is None else {k: v for k, v in result._asdict().items() if k != 'request'})
@@ -82,12 +96,28 @@ class DemoBroker:
                 if positions or deal.entry != mt5.DEAL_ENTRY_OUT or deal.position_id != request.get("position_identifier", request["position"]):
                     raise RuntimeError("Exit not confirmed")
             else:
-                if len(positions) != 1 or deal.entry != mt5.DEAL_ENTRY_IN:
+                if deal.entry != mt5.DEAL_ENTRY_IN:
                     raise RuntimeError("Entry not confirmed")
-                p = positions[0]
-                if p.identifier != deal.position_id or p.type != request["type"] or abs(p.volume-request["volume"]) > 1e-8 or abs(p.sl-request["sl"]) > tolerance:
-                    raise RuntimeError("Entry position mismatch")
+                if positions:
+                    p = positions[0]
+                    if p.identifier != deal.position_id or p.type != request["type"] or abs(p.volume-request["volume"]) > 1e-8 or abs(p.sl-request["sl"]) > tolerance:
+                        raise RuntimeError("Entry position mismatch")
             evidence = {"deal": deal._asdict(), "positions": [p._asdict() for p in positions]}
+            if "position" not in request and not positions:
+                related = mt5.history_deals_get(position=int(deal.position_id))
+                if not related:
+                    raise RuntimeError("Immediate closure history unavailable")
+                entries = [d for d in related if d.entry == mt5.DEAL_ENTRY_IN]
+                exits = [d for d in related if d.entry == mt5.DEAL_ENTRY_OUT]
+                if len(entries) != 1 or entries[0].ticket != deal.ticket or not exits or any(d.symbol != self.symbol or d.magic != self.magic for d in entries+exits) or abs(sum(d.volume for d in exits)-deal.volume)>1e-8:
+                    raise RuntimeError("Immediate closure not confirmed")
+                evidence["closed_deals"] = [d._asdict() for d in exits]
+        if "decision_context" in request:
+            if self.before_reconcile is None:
+                raise RuntimeError("Thesis persistence callback required")
+            self.before_reconcile(intent_id, request, evidence)
+        elif self.before_reconcile is not None:
+            raise RuntimeError("Legacy order lacks durable decision context")
         self.journal.reconcile(intent_id, evidence)
         self.blocked = False
         return evidence

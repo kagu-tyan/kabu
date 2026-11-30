@@ -3,6 +3,8 @@ import argparse
 import json
 import sys
 import time
+import msvcrt
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from datetime import datetime, timezone
 import MetaTrader5 as mt5
@@ -34,6 +36,13 @@ def main():
         p.error("Execution restricted to the authorized demo login")
     folder=ROOT/"research"/"demo_trader"/str(args.login)
     folder.mkdir(parents=True,exist_ok=True)
+    lock=(folder/"trader.lock").open("a+b")
+    lock.seek(0)
+    try:
+        msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+    except OSError:
+        lock.close()
+        raise RuntimeError("Another trader is already running")
     broker=DemoBroker(args.login,args.offset,str(folder/"orders.sqlite"))
     account=VirtualAccount(str(folder/"account.sqlite"),args.login)
     state=TraderState(folder/"state.json",args.login)
@@ -42,7 +51,12 @@ def main():
     llm=LLMConfig.from_env()
     prompt=SYSTEM_PROMPT+"\n"+ACTIVE_OPPORTUNITY_PROMPT+"\n"+LEARNING_PROMPT
     config=ReplayConfig(forecast_horizon=8,max_risk_pips=100)
-    history_start=datetime(2026,11,1,tzinfo=timezone.utc)
+    history_file=folder/"history_start.txt"
+    if not history_file.exists():
+        history_file.write_text(datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0).isoformat(),encoding="utf-8")
+    history_start=datetime.fromisoformat(history_file.read_text(encoding="utf-8"))
+    pool=ThreadPoolExecutor(max_workers=1)
+    queued=[]
     calls=0
     bounds=None
     try:
@@ -53,6 +67,8 @@ def main():
             _,_,q,positions=broker.snapshot()
             position=positions[0] if positions else None
             events=wake.observe(time.monotonic(),q.bid,q.ask,position,bounds)
+            events=queued+events
+            queued=[]
             if events:
                 candles=load_mt5_m15_candles()
                 if not mt5.initialize():
@@ -64,7 +80,16 @@ def main():
                 packet=build_live_packet(candles,now=now,bid=q.bid,ask=q.ask,
                     position=state.observed_position(position,now.isoformat()) if position else None,
                     account=funds,memories=memories,recent_thoughts=state.data["recent"],notifications=events)
-                result=generate_json_with_usage(prompt,json.dumps(packet,ensure_ascii=False,allow_nan=False),llm)
+                wake.called(time.monotonic())
+                future=pool.submit(generate_json_with_usage,prompt,json.dumps(packet,ensure_ascii=False,allow_nan=False),llm)
+                while not future.done():
+                    _,_,live_quote,live_positions=broker.snapshot()
+                    live_position=live_positions[0] if live_positions else None
+                    for event in wake.observe(time.monotonic(),live_quote.bid,live_quote.ask,live_position,bounds):
+                        event["observed_at"]=datetime.now(timezone.utc).isoformat()
+                        queued.append(event)
+                    time.sleep(5)
+                result=future.result()
                 decision=validate_decision(result.payload,position,config)
                 decision.update(known_at=packet["known_at"],origin_mid=packet["current_mid"],
                                 learning_update=result.payload.get("learning_update",""))
@@ -80,15 +105,18 @@ def main():
                 with (folder/"preview.jsonl").open("a",encoding="utf-8") as f:
                     f.write(json.dumps(record,ensure_ascii=False,allow_nan=False)+"\n")
                 print(json.dumps(record,ensure_ascii=False,indent=2),flush=True)
-                wake.called(time.monotonic())
                 calls+=1
                 if args.once:
                     break
             time.sleep(5)
     finally:
+        pool.shutdown(wait=True)
         mt5.shutdown()
         account.close()
         broker.journal.close()
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(),msvcrt.LK_UNLCK,1)
+        lock.close()
 
 if __name__=="__main__":
     main()

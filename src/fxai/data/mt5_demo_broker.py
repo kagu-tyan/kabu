@@ -9,8 +9,9 @@ class DemoBroker:
     magic = 261201
     units = 10000
 
-    def __init__(self, login, offset_hours=2, journal_path=None):
+    def __init__(self, login, offset_hours=2, journal_path=None, *, execution_enabled=False):
         self.login = int(login)
+        self.execution_enabled = execution_enabled is True
         self.offset = offset_hours * 3600
         if journal_path is None:
             raise ValueError('Persistent journal path required')
@@ -37,6 +38,8 @@ class DemoBroker:
         return a,s,q,positions
 
     def _send(self, request, position_identifier=None):
+        if not self.execution_enabled or self.login != 400109406:
+            raise RuntimeError("Demo order sending is not explicitly enabled for the authorized account")
         if self.blocked or self.journal.pending() is not None:
             raise RuntimeError("Reconciliation required; no automatic retry")
         check=mt5.order_check(request)
@@ -139,7 +142,7 @@ class DemoBroker:
         if not s.volume_min<=volume<=s.volume_max or abs(volume/s.volume_step-round(volume/s.volume_step))>1e-7:
             raise RuntimeError("Invalid volume")
         margin=mt5.order_calc_margin(side,self.symbol,volume,price)
-        if margin is None or margin>virtual_equity or risk_pips*100>virtual_equity-90000:
+        if margin is None or not math.isfinite(margin) or margin<0 or margin>virtual_equity or risk_pips*100>virtual_equity-90000:
             raise RuntimeError("Virtual capital limit")
         stop=round(price+(-1 if buy else 1)*risk_pips*0.01,s.digits)
         return self._send(dict(action=mt5.TRADE_ACTION_DEAL,symbol=self.symbol,volume=volume,type=side,price=price,sl=stop,deviation=10,type_filling=mt5.ORDER_FILLING_IOC,type_time=mt5.ORDER_TIME_GTC,magic=self.magic))

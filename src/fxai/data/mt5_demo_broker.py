@@ -1,0 +1,86 @@
+"""Demo-only broker adapter. No orders are sent on import."""
+import math
+import time
+import MetaTrader5 as mt5
+
+class DemoBroker:
+    symbol = "AUDJPY"
+    magic = 261201
+    units = 10000
+
+    def __init__(self, login, offset_hours=2):
+        self.login = int(login)
+        self.offset = offset_hours * 3600
+        self.blocked = False
+
+    def snapshot(self):
+        a, t = mt5.account_info(), mt5.terminal_info()
+        if not a or not t or a.login != self.login or a.server != "OANDA-Japan MT5 Demo" or a.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
+            raise RuntimeError("Expected pinned OANDA demo account")
+        if not (t.connected and t.trade_allowed and not t.tradeapi_disabled and a.trade_allowed and a.trade_expert):
+            raise RuntimeError("Trading unavailable")
+        s, q = mt5.symbol_info(self.symbol), mt5.symbol_info_tick(self.symbol)
+        positions, orders = mt5.positions_get(), mt5.orders_get()
+        if any(x is None for x in (s,q,positions,orders)):
+            raise RuntimeError("Incomplete broker snapshot")
+        if orders or len(positions)>1 or any(p.magic!=self.magic or p.symbol!=self.symbol for p in positions):
+            raise RuntimeError("Unexpected account exposure")
+        age=time.time()-q.time_msc/1000+self.offset
+        if not -2<=age<=60 or not 0<q.bid<=q.ask:
+            raise RuntimeError("Stale or invalid quote")
+        return a,s,q,positions
+
+    def _send(self, request):
+        if self.blocked:
+            raise RuntimeError("Reconciliation required; no automatic retry")
+        check=mt5.order_check(request)
+        if check is None or check.retcode!=0:
+            raise RuntimeError(f"Order check rejected: {check}")
+        self.snapshot()
+        self.blocked=True
+        result=mt5.order_send(request)
+        if result is None or result.retcode!=mt5.TRADE_RETCODE_DONE:
+            raise RuntimeError(f"Order outcome requires reconciliation: {result}")
+        # Keep blocked until caller explicitly reconciles broker state.
+        return result
+
+    def entry(self, action, risk_pips, virtual_equity):
+        a,s,q,positions=self.snapshot()
+        if positions or action not in ("BUY","SELL"):
+            raise RuntimeError("Invalid entry state")
+        if not math.isfinite(risk_pips) or not 0<risk_pips<=100:
+            raise RuntimeError("Invalid risk")
+        if not math.isfinite(virtual_equity) or virtual_equity<=90000:
+            raise RuntimeError("Virtual drawdown limit")
+        if q.ask-q.bid>0.03:
+            raise RuntimeError("Spread too wide")
+        buy=action=="BUY"
+        side=mt5.ORDER_TYPE_BUY if buy else mt5.ORDER_TYPE_SELL
+        price=q.ask if buy else q.bid
+        volume=self.units/s.trade_contract_size
+        if not s.volume_min<=volume<=s.volume_max or abs(volume/s.volume_step-round(volume/s.volume_step))>1e-7:
+            raise RuntimeError("Invalid volume")
+        margin=mt5.order_calc_margin(side,self.symbol,volume,price)
+        if margin is None or margin>virtual_equity or risk_pips*100>virtual_equity-90000:
+            raise RuntimeError("Virtual capital limit")
+        stop=round(price+(-1 if buy else 1)*risk_pips*0.01,s.digits)
+        return self._send(dict(action=mt5.TRADE_ACTION_DEAL,symbol=self.symbol,volume=volume,type=side,price=price,sl=stop,deviation=10,type_filling=mt5.ORDER_FILLING_IOC,type_time=mt5.ORDER_TIME_GTC,magic=self.magic))
+
+    def tighten(self, ticket, stop):
+        _,s,q,positions=self.snapshot()
+        if len(positions)!=1 or positions[0].ticket!=ticket:
+            raise RuntimeError("Position mismatch")
+        p=positions[0]
+        stop=round(float(stop),s.digits)
+        buy=p.type==mt5.POSITION_TYPE_BUY
+        if not math.isfinite(stop) or stop<=0 or not p.sl or (buy and not p.sl<stop<q.bid) or (not buy and not q.ask<stop<p.sl):
+            raise RuntimeError("Stop must tighten")
+        return self._send(dict(action=mt5.TRADE_ACTION_SLTP,symbol=self.symbol,position=ticket,sl=stop,tp=p.tp,magic=self.magic))
+
+    def exit(self,ticket):
+        _,s,q,positions=self.snapshot()
+        if len(positions)!=1 or positions[0].ticket!=ticket:
+            raise RuntimeError("Position mismatch")
+        p=positions[0]
+        buy=p.type==mt5.POSITION_TYPE_BUY
+        return self._send(dict(action=mt5.TRADE_ACTION_DEAL,symbol=self.symbol,position=ticket,volume=p.volume,type=mt5.ORDER_TYPE_SELL if buy else mt5.ORDER_TYPE_BUY,price=q.bid if buy else q.ask,deviation=10,type_filling=mt5.ORDER_FILLING_IOC,type_time=mt5.ORDER_TIME_GTC,magic=self.magic))

@@ -74,6 +74,62 @@ class DemoBroker:
         # Keep blocked until caller explicitly reconciles broker state.
         return result
 
+    def _find_execution_deal(self, intent_id, request, result, positions):
+        """Retry reads only; require the exact returned deal ID and owned symbol/magic."""
+        from datetime import datetime, timedelta, timezone
+
+        deal_id = int(result.get("deal") or 0)
+        order_id = int(result.get("order") or 0)
+        if deal_id <= 0:
+            raise RuntimeError("Completed response has no deal ticket; reconciliation required")
+        created = self.journal.db.execute(
+            "SELECT created FROM intents WHERE id=?", (intent_id,)).fetchone()[0]
+        # Include both UTC and broker-server-labelled timestamps. Identity checks,
+        # not time proximity, determine which deal can acknowledge this intent.
+        start = datetime.fromisoformat(created) - timedelta(days=1)
+        end = datetime.now(timezone.utc) + timedelta(days=1)
+        identifiers = {int(p.identifier) for p in positions}
+        if request.get("position_identifier"):
+            identifiers.add(int(request["position_identifier"]))
+        errors = []
+
+        def query(label, *args, **kwargs):
+            rows = mt5.history_deals_get(*args, **kwargs)
+            if rows is None:
+                errors.append((label, mt5.last_error()))
+            return rows or ()
+
+        def match(rows, *, check_order):
+            matches = [d for d in rows if int(d.ticket) == deal_id
+                       and d.symbol == self.symbol and d.magic == self.magic]
+            if check_order and order_id:
+                matches = [d for d in matches if int(d.order) == order_id]
+            if len(matches) > 1:
+                raise RuntimeError("Duplicate exact deal identity")
+            return matches[0] if matches else None
+
+        for attempt in range(8):
+            # Recheck the demo account before every retry; never send here.
+            self.snapshot()
+            errors.clear()
+            if order_id:
+                deal = match(query("order", ticket=order_id), check_order=False)
+                if deal is not None:
+                    return deal
+            for identifier in sorted(identifiers):
+                deal = match(query("position", position=identifier), check_order=True)
+                if deal is not None:
+                    return deal
+            deal = match(query("range", start, end, group=self.symbol), check_order=True)
+            if deal is not None:
+                return deal
+            if attempt < 7:
+                time.sleep(1)
+        raise RuntimeError(
+            f"Execution history unavailable after read-only retries; "
+            f"intent={intent_id}, order={order_id}, deal={deal_id}, errors={errors}. "
+            "Pending intent retained; do not resend.")
+
     def reconcile(self):
         """Confirm successful requests against broker state; ambiguity stays blocked."""
         import json
@@ -106,13 +162,10 @@ class DemoBroker:
                     raise RuntimeError("Stop closure not confirmed")
                 evidence = {"closed_deals":[d._asdict() for d in exits]}
         else:
-            deals = mt5.history_deals_get(ticket=int(result["order"]))
-            if not deals:
-                raise RuntimeError("Execution history unavailable")
-            matches = [d for d in deals if d.ticket == result["deal"] and d.symbol == self.symbol and d.magic == self.magic]
-            if len(matches) != 1:
-                raise RuntimeError("Execution deal not confirmed")
-            deal = matches[0]
+            deal = self._find_execution_deal(intent_id, request, result, positions)
+            # The position may have changed while waiting for history.
+            _, s, _, positions = self.snapshot()
+            tolerance = 10 ** (-s.digits) / 2
             if abs(deal.volume-request["volume"]) > 1e-8 or deal.type != request["type"]:
                 raise RuntimeError("Execution mismatch")
             if "position" in request:

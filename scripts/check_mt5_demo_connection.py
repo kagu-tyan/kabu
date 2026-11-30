@@ -8,6 +8,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--symbol", default="AUDJPY")
     p.add_argument("--units", type=int, default=10000)
+    p.add_argument("--server-utc-offset-hours", type=int, choices=range(-12, 15), default=0)
     a = p.parse_args()
     if not mt5.initialize():
         raise RuntimeError(f"MT5 initialize failed: {mt5.last_error()}")
@@ -29,7 +30,7 @@ def main():
         lots = a.units / info.trade_contract_size
         volume_ok = (info.volume_min <= lots <= info.volume_max and
                      abs(lots / info.volume_step - round(lots / info.volume_step)) < 1e-7)
-        age = time.time() - tick.time_msc / 1000
+        age = time.time() - (tick.time_msc / 1000 - a.server_utc_offset_hours * 3600)
         spread = (tick.ask - tick.bid) / 0.01
         checks = dict(connected=bool(terminal.connected),
                       account_trade=bool(account.trade_allowed and account.trade_expert),
@@ -42,6 +43,7 @@ def main():
         print(json.dumps(dict(server=account.server, balance=account.balance,
               currency=account.currency, symbol=a.symbol, lots=lots,
               bid=tick.bid, ask=tick.ask, quote_age_seconds=age,
+              server_utc_offset_hours=a.server_utc_offset_hours,
               spread_pips=spread, stop_level_points=info.trade_stops_level,
               freeze_level_points=info.trade_freeze_level,
               filling_mode=info.filling_mode, checks=checks,

@@ -6,7 +6,7 @@ import time
 import msvcrt
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import MetaTrader5 as mt5
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +16,7 @@ from fxai.data.demo_virtual_account import VirtualAccount
 from fxai.data.demo_trader_state import TraderState
 from fxai.data.demo_history_sync import synchronize
 from fxai.data.demo_wake import WakeMonitor
+from fxai.data.demo_market_observations import load_market_observations
 from fxai.data.demo_trade_cycle import run_cycle, configure_recovery
 from fxai.data.mt5_live import load_mt5_m15_candles
 from fxai.research.live_trader_context import build_live_packet
@@ -43,7 +44,7 @@ def main():
     except OSError:
         lock.close()
         raise RuntimeError("Another trader is already running")
-    broker=DemoBroker(args.login,args.offset,str(folder/"orders.sqlite"))
+    broker=DemoBroker(args.login,args.offset,str(folder/"orders.sqlite"),execution_enabled=args.execute_demo)
     account=VirtualAccount(str(folder/"account.sqlite"),args.login)
     state=TraderState(folder/"state.json",args.login)
     configure_recovery(broker,state)
@@ -54,7 +55,13 @@ def main():
     config=ReplayConfig(forecast_horizon=8,max_risk_pips=100)
     history_file=folder/"history_start.txt"
     if not history_file.exists():
-        history_file.write_text(datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0).isoformat(),encoding="utf-8")
+        start=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=1)
+        earliest=broker.journal.db.execute("SELECT MIN(created) FROM intents").fetchone()[0]
+        if earliest:
+            start=min(start,datetime.fromisoformat(earliest)-timedelta(days=1))
+        tmp=history_file.with_suffix(".tmp")
+        tmp.write_text(start.isoformat(),encoding="utf-8")
+        tmp.replace(history_file)
     history_start=datetime.fromisoformat(history_file.read_text(encoding="utf-8"))
     pool=ThreadPoolExecutor(max_workers=1)
     queued=[]
@@ -80,9 +87,12 @@ def main():
                 _,_,q,positions=broker.snapshot()
                 position=positions[0] if positions else None
                 now=datetime.now(timezone.utc)
+                m1,forming_m15=load_market_observations(broker,now=now)
                 packet=build_live_packet(candles,now=now,bid=q.bid,ask=q.ask,
                     position=state.observed_position(position,now.isoformat()) if position else None,
-                    account=funds,memories=memories,recent_thoughts=state.data["recent"],notifications=events)
+                    account=funds,memories=memories,recent_thoughts=state.data["recent"],notifications=events,recent_m1=m1[-30:])
+                packet.update(current_bid=float(q.bid),current_ask=float(q.ask),forming_m15=forming_m15,
+                    live_candle_note="M1 and forming M15 are broker BID bars; recorded spread is not historical ASK OHLC.")
                 context=packet["context"]
                 bounds=(context["range_low_96"],context["range_high_96"])
                 wake.called(time.monotonic())
@@ -98,8 +108,6 @@ def main():
                 decision=validate_decision(result.payload,position,config)
                 decision.update(known_at=packet["known_at"],origin_mid=packet["current_mid"],
                                 learning_update=result.payload.get("learning_update",""))
-                context=packet["context"]
-                bounds=(context["range_low_96"],context["range_high_96"])
                 execution=None
                 if args.execute_demo:
                     funds=synchronize(broker,state,account,history_start=history_start)
@@ -109,7 +117,7 @@ def main():
                     if execution.get("refresh_required"):
                         queued.append({"event":"position_changed_during_decision"})
                 record={"decision":decision,"wake_events":events,"account":funds,"execution":execution,"orders_sent":int(bool(execution and execution.get("execution"))),"usage":result.usage}
-                with (folder/"preview.jsonl").open("a",encoding="utf-8") as f:
+                with (folder/("execution.jsonl" if args.execute_demo else "preview.jsonl")).open("a",encoding="utf-8") as f:
                     f.write(json.dumps(record,ensure_ascii=False,allow_nan=False)+"\n")
                 print(json.dumps(record,ensure_ascii=False,indent=2),flush=True)
                 calls+=1

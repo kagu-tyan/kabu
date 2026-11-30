@@ -1,0 +1,84 @@
+"""Integrated demo trader. Default is read-only; execution is not enabled yet."""
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+from datetime import datetime, timezone
+import MetaTrader5 as mt5
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"src"))
+from fxai.data.mt5_demo_broker import DemoBroker
+from fxai.data.demo_virtual_account import VirtualAccount
+from fxai.data.demo_trader_state import TraderState
+from fxai.data.demo_history_sync import synchronize
+from fxai.data.demo_wake import WakeMonitor
+from fxai.data.mt5_live import load_mt5_m15_candles
+from fxai.research.live_trader_context import build_live_packet
+from fxai.research.trader_replay import SYSTEM_PROMPT, ACTIVE_OPPORTUNITY_PROMPT, ReplayConfig, validate_decision
+from fxai.research.wait_review import LEARNING_PROMPT
+from fxai.research.llm import LLMConfig, generate_json_with_usage
+from fxai.research.trader_experience_bank import load_experience_bank
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--login",type=int,required=True)
+    p.add_argument("--offset",type=int,default=2)
+    p.add_argument("--max-calls",type=int,default=20)
+    p.add_argument("--once",action="store_true")
+    args=p.parse_args()
+    folder=ROOT/"research"/"demo_trader"/str(args.login)
+    folder.mkdir(parents=True,exist_ok=True)
+    broker=DemoBroker(args.login,args.offset,str(folder/"orders.sqlite"))
+    account=VirtualAccount(str(folder/"account.sqlite"),args.login)
+    state=TraderState(folder/"state.json",args.login)
+    wake=WakeMonitor()
+    memories=load_experience_bank(ROOT/"research"/"trader_replays")
+    llm=LLMConfig.from_env()
+    prompt=SYSTEM_PROMPT+"\n"+ACTIVE_OPPORTUNITY_PROMPT+"\n"+LEARNING_PROMPT
+    config=ReplayConfig(forecast_horizon=8,max_risk_pips=100)
+    history_start=datetime(2026,12,1,tzinfo=timezone.utc)
+    calls=0
+    bounds=None
+    try:
+        while calls<args.max_calls:
+            if not mt5.initialize():
+                raise RuntimeError("MT5 connection failed")
+            funds=synchronize(broker,state,account,history_start=history_start)
+            _,_,q,positions=broker.snapshot()
+            position=positions[0] if positions else None
+            events=wake.observe(time.monotonic(),q.bid,q.ask,position,bounds)
+            if events:
+                candles=load_mt5_m15_candles()
+                if not mt5.initialize():
+                    raise RuntimeError("MT5 reconnect failed")
+                funds=synchronize(broker,state,account,history_start=history_start)
+                _,_,q,positions=broker.snapshot()
+                position=positions[0] if positions else None
+                now=datetime.now(timezone.utc)
+                packet=build_live_packet(candles,now=now,bid=q.bid,ask=q.ask,
+                    position=state.observed_position(position,now.isoformat()) if position else None,
+                    account=funds,memories=memories,recent_thoughts=state.data["recent"],notifications=events)
+                result=generate_json_with_usage(prompt,json.dumps(packet,ensure_ascii=False,allow_nan=False),llm)
+                decision=validate_decision(result.payload,position,config)
+                decision.update(known_at=packet["known_at"],origin_mid=packet["current_mid"],
+                                learning_update=result.payload.get("learning_update",""))
+                context=packet["context"]
+                bounds=(context["range_low_96"],context["range_high_96"])
+                record={"decision":decision,"wake_events":events,"account":funds,"orders_sent":0,"usage":result.usage}
+                with (folder/"preview.jsonl").open("a",encoding="utf-8") as f:
+                    f.write(json.dumps(record,ensure_ascii=False,allow_nan=False)+"\n")
+                print(json.dumps(record,ensure_ascii=False,indent=2),flush=True)
+                wake.called(time.monotonic())
+                calls+=1
+                if args.once:
+                    break
+            time.sleep(5)
+    finally:
+        mt5.shutdown()
+        account.close()
+        broker.journal.close()
+
+if __name__=="__main__":
+    main()

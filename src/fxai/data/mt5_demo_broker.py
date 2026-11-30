@@ -34,14 +34,14 @@ class DemoBroker:
             raise RuntimeError("Stale or invalid quote")
         return a,s,q,positions
 
-    def _send(self, request):
+    def _send(self, request, position_identifier=None):
         if self.blocked or self.journal.pending() is not None:
             raise RuntimeError("Reconciliation required; no automatic retry")
         check=mt5.order_check(request)
         if check is None or check.retcode!=0:
             raise RuntimeError(f"Order check rejected: {check}")
         self.snapshot()
-        intent_id = self.journal.begin(request)
+        intent_id = self.journal.begin({**request, **({"position_identifier": int(position_identifier)} if position_identifier is not None else {})})
         self.blocked=True
         result=mt5.order_send(request)
         self.journal.record_result(intent_id, None if result is None else {k: v for k, v in result._asdict().items() if k != 'request'})
@@ -79,7 +79,7 @@ class DemoBroker:
             if abs(deal.volume-request["volume"]) > 1e-8 or deal.type != request["type"]:
                 raise RuntimeError("Execution mismatch")
             if "position" in request:
-                if positions or deal.entry != mt5.DEAL_ENTRY_OUT or deal.position_id != request["position"]:
+                if positions or deal.entry != mt5.DEAL_ENTRY_OUT or deal.position_id != request.get("position_identifier", request["position"]):
                     raise RuntimeError("Exit not confirmed")
             else:
                 if len(positions) != 1 or deal.entry != mt5.DEAL_ENTRY_IN:
@@ -131,4 +131,4 @@ class DemoBroker:
             raise RuntimeError("Position mismatch")
         p=positions[0]
         buy=p.type==mt5.POSITION_TYPE_BUY
-        return self._send(dict(action=mt5.TRADE_ACTION_DEAL,symbol=self.symbol,position=ticket,volume=p.volume,type=mt5.ORDER_TYPE_SELL if buy else mt5.ORDER_TYPE_BUY,price=q.bid if buy else q.ask,deviation=10,type_filling=mt5.ORDER_FILLING_IOC,type_time=mt5.ORDER_TIME_GTC,magic=self.magic))
+        return self._send(dict(action=mt5.TRADE_ACTION_DEAL,symbol=self.symbol,position=ticket,volume=p.volume,type=mt5.ORDER_TYPE_SELL if buy else mt5.ORDER_TYPE_BUY,price=q.bid if buy else q.ask,deviation=10,type_filling=mt5.ORDER_FILLING_IOC,type_time=mt5.ORDER_TIME_GTC,magic=self.magic), position_identifier=p.identifier)

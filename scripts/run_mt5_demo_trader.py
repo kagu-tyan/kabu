@@ -1,4 +1,4 @@
-"""Integrated demo trader. Default is read-only; execution is not enabled yet."""
+"""Integrated demo trader. Default is read-only; execution requires explicit opt-in."""
 import argparse
 import json
 import sys
@@ -14,6 +14,7 @@ from fxai.data.demo_virtual_account import VirtualAccount
 from fxai.data.demo_trader_state import TraderState
 from fxai.data.demo_history_sync import synchronize
 from fxai.data.demo_wake import WakeMonitor
+from fxai.data.demo_trade_cycle import run_cycle
 from fxai.data.mt5_live import load_mt5_m15_candles
 from fxai.research.live_trader_context import build_live_packet
 from fxai.research.trader_replay import SYSTEM_PROMPT, ACTIVE_OPPORTUNITY_PROMPT, ReplayConfig, validate_decision
@@ -27,7 +28,10 @@ def main():
     p.add_argument("--offset",type=int,default=2)
     p.add_argument("--max-calls",type=int,default=20)
     p.add_argument("--once",action="store_true")
+    p.add_argument("--execute-demo",action="store_true")
     args=p.parse_args()
+    if args.execute_demo and args.login != 400109406:
+        p.error("Execution restricted to the authorized demo login")
     folder=ROOT/"research"/"demo_trader"/str(args.login)
     folder.mkdir(parents=True,exist_ok=True)
     broker=DemoBroker(args.login,args.offset,str(folder/"orders.sqlite"))
@@ -38,7 +42,7 @@ def main():
     llm=LLMConfig.from_env()
     prompt=SYSTEM_PROMPT+"\n"+ACTIVE_OPPORTUNITY_PROMPT+"\n"+LEARNING_PROMPT
     config=ReplayConfig(forecast_horizon=8,max_risk_pips=100)
-    history_start=datetime(2026,12,1,tzinfo=timezone.utc)
+    history_start=datetime(2026,11,1,tzinfo=timezone.utc)
     calls=0
     bounds=None
     try:
@@ -66,7 +70,13 @@ def main():
                                 learning_update=result.payload.get("learning_update",""))
                 context=packet["context"]
                 bounds=(context["range_low_96"],context["range_high_96"])
-                record={"decision":decision,"wake_events":events,"account":funds,"orders_sent":0,"usage":result.usage}
+                execution=None
+                if args.execute_demo:
+                    funds=synchronize(broker,state,account,history_start=history_start)
+                    execution=run_cycle(broker,state,account,result.payload,config,
+                        position.ticket if position else None,packet)
+                    funds=synchronize(broker,state,account,history_start=history_start)
+                record={"decision":decision,"wake_events":events,"account":funds,"execution":execution,"orders_sent":int(bool(execution and execution.get("execution"))),"usage":result.usage}
                 with (folder/"preview.jsonl").open("a",encoding="utf-8") as f:
                     f.write(json.dumps(record,ensure_ascii=False,allow_nan=False)+"\n")
                 print(json.dumps(record,ensure_ascii=False,indent=2),flush=True)

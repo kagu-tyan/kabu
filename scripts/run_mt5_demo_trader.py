@@ -20,7 +20,8 @@ from fxai.data.demo_market_observations import load_market_observations
 from fxai.data.demo_trade_cycle import run_cycle, configure_recovery
 from fxai.data.mt5_live import load_mt5_m15_candles
 from fxai.research.live_trader_context import build_live_packet
-from fxai.research.trader_replay import SYSTEM_PROMPT, ACTIVE_OPPORTUNITY_PROMPT, ReplayConfig, validate_decision
+from fxai.research.trader_replay import SYSTEM_PROMPT, ACTIVE_OPPORTUNITY_PROMPT, ReplayConfig, validate_decision, model_evidence_packet
+from fxai.research.demo_live_learning import LiveLearning
 from fxai.research.wait_review import LEARNING_PROMPT
 from fxai.research.llm import LLMConfig, generate_json_with_usage
 from fxai.research.trader_experience_bank import load_experience_bank
@@ -48,6 +49,7 @@ def main():
     account=VirtualAccount(str(folder/"account.sqlite"),args.login)
     state=TraderState(folder/"state.json",args.login)
     configure_recovery(broker,state)
+    learning=LiveLearning(str(folder/"learning.sqlite"))
     wake=WakeMonitor()
     memories=load_experience_bank(ROOT/"research"/"trader_replays")
     llm=LLMConfig.from_env()
@@ -94,6 +96,10 @@ def main():
                 packet.update(current_bid=float(q.bid),current_ask=float(q.ask),forming_m15=forming_m15,
                     live_candle_note="M1 and forming M15 are broker BID bars; recorded spread is not historical ASK OHLC.")
                 context=packet["context"]
+                learning.mature(state,m1,now=now,offset=broker.offset,config=config)
+                previous=state.data["recent"][-1]["known_at"] if state.data["recent"] else None
+                packet.update(learning.packet(context,now,previous))
+                packet=model_evidence_packet(packet)
                 bounds=(context["range_low_96"],context["range_high_96"])
                 wake.called(time.monotonic())
                 future=pool.submit(generate_json_with_usage,prompt,json.dumps(packet,ensure_ascii=False,allow_nan=False),llm)
@@ -114,6 +120,8 @@ def main():
                     execution=run_cycle(broker,state,account,result.payload,config,
                         position.ticket if position else None,packet)
                     funds=synchronize(broker,state,account,history_start=history_start)
+                    learning.remember(state.data["recent"])
+                    decision=execution.get("decision",decision)
                     if execution.get("refresh_required"):
                         queued.append({"event":"position_changed_during_decision"})
                 record={"decision":decision,"wake_events":events,"account":funds,"execution":execution,"orders_sent":int(bool(execution and execution.get("execution"))),"usage":result.usage}
@@ -127,6 +135,7 @@ def main():
     finally:
         pool.shutdown(wait=True)
         mt5.shutdown()
+        learning.close()
         account.close()
         broker.journal.close()
         lock.seek(0)

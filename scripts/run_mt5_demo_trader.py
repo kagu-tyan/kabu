@@ -32,7 +32,9 @@ def main():
     p.add_argument("--offset",type=int,default=2)
     p.add_argument("--max-calls",type=int,default=20)
     p.add_argument("--once",action="store_true")
-    p.add_argument("--execute-demo",action="store_true")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--execute-demo",action="store_true")
+    mode.add_argument("--reconcile-only",action="store_true",help="Recover existing confirmed order and print state; no new orders or AI calls")
     args=p.parse_args()
     if args.execute_demo and args.login != 400109406:
         p.error("Execution restricted to the authorized demo login")
@@ -51,8 +53,8 @@ def main():
     configure_recovery(broker,state)
     learning=LiveLearning(str(folder/"learning.sqlite"))
     wake=WakeMonitor()
-    memories=load_experience_bank(ROOT/"research"/"trader_replays")
-    llm=LLMConfig.from_env()
+    memories=[] if args.reconcile_only else load_experience_bank(ROOT/"research"/"trader_replays")
+    llm=None if args.reconcile_only else LLMConfig.from_env()
     prompt=SYSTEM_PROMPT+"\n"+ACTIVE_OPPORTUNITY_PROMPT+"\n"+LEARNING_PROMPT
     config=ReplayConfig(forecast_horizon=8,max_risk_pips=100,units=10000,max_drawdown_yen=10000)
     history_file=folder/"history_start.txt"
@@ -70,6 +72,18 @@ def main():
     calls=0
     bounds=None
     try:
+        if args.reconcile_only:
+            if not mt5.initialize():
+                raise RuntimeError("MT5 connection failed")
+            pending=broker.journal.pending()
+            evidence=broker.reconcile() if pending is not None else None
+            funds=synchronize(broker,state,account,history_start=history_start)
+            _,_,_,positions=broker.snapshot()
+            print(json.dumps({"mode":"reconcile_only","recovered_intent":pending[0] if pending else None,
+                              "evidence":evidence,"pending":broker.journal.pending() is not None,
+                              "positions":[p._asdict() for p in positions],"account":funds,
+                              "orders_sent":0,"model_calls":0},ensure_ascii=False,indent=2,allow_nan=False),flush=True)
+            return
         while calls<args.max_calls:
             if not mt5.initialize():
                 raise RuntimeError("MT5 connection failed")

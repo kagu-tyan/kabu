@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from collections import deque
 from copy import deepcopy
 import math
+import os
 from typing import Callable
 
 import numpy as np
@@ -319,7 +320,17 @@ def model_evidence_packet(packet):
                 continue
             result[key] = clean(item)
         return result
-    return clean(packet)
+    result = clean(packet)
+    # Experimental presentation-only ablation. Execution and journal stay unchanged.
+    if os.getenv("FXAI_HIDE_UNREALIZED_PNL") == "1" and result.get("position"):
+        result["position"].pop("unrealized_pips", None)
+        result["position"].pop("notified_profit_tier", None)
+        result.pop("equity_yen", None)
+        for event in result.get("market_notification", []):
+            if event.get("event") == "position_profit_milestone":
+                event.clear()
+                event["event"] = "position_review"
+    return result
 
 
 def location_playbook(current):

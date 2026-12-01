@@ -171,10 +171,21 @@ def validate_decision(raw, position, config):
             }
             result["opportunity_review_warnings"] = _opportunity_warnings(result["opportunity_review"])
     if action in ("BUY", "SELL"):
-        result["plan"] = {"thesis": _text(raw.get("thesis")),
-                          "invalidation": _text(raw.get("invalidation")),
-                          "extension_condition": _text(raw.get("extension_condition")),
-                          "risk_pips": _number(raw.get("risk_pips"), max(1.0, config.slippage_pips + 0.1), config.max_risk_pips)}
+        # Accept both the prompt's flat fields and the normalized nested plan.
+        # Do not guess when the model supplies contradictory values.
+        fields = ("thesis", "invalidation", "extension_condition", "risk_pips")
+        nested = raw.get("plan")
+        if nested is not None and not isinstance(nested, dict):
+            raise ValueError("Entry plan must be an object")
+        nested = nested or {}
+        for field in fields:
+            if field in raw and field in nested and raw[field] != nested[field]:
+                raise ValueError(f"Conflicting entry plan field: {field}")
+        plan = {field: raw[field] if field in raw else nested.get(field) for field in fields}
+        result["plan"] = {"thesis": _text(plan["thesis"]),
+                          "invalidation": _text(plan["invalidation"]),
+                          "extension_condition": _text(plan["extension_condition"]),
+                          "risk_pips": _number(plan["risk_pips"], max(1.0, config.slippage_pips + 0.1), config.max_risk_pips)}
     if action == "HOLD":
         # A new protective price is optional; it can only tighten in execution.
         result["protective_price"] = None if raw.get("protective_price") is None else _number(raw["protective_price"], 0.0001, 100000)

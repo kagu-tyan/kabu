@@ -71,6 +71,7 @@ def main():
     queued=[]
     calls=0
     bounds=None
+    retrying_invalid=False
     try:
         if args.reconcile_only:
             if not mt5.initialize():
@@ -124,8 +125,33 @@ def main():
                         event["observed_at"]=datetime.now(timezone.utc).isoformat()
                         queued.append(event)
                     time.sleep(5)
-                result=future.result()
-                decision=validate_decision(result.payload,position,config)
+                result=None
+                try:
+                    result=future.result()
+                    decision=validate_decision(result.payload,position,config)
+                except ValueError as exc:
+                    # Invalid JSON/decision is not a trading signal. Never send an order.
+                    calls+=1
+                    payload=result.payload if result is not None else None
+                    record={"event":"invalid_model_decision","error":str(exc),
+                            "payload":payload,"wake_events":events,"orders_sent":0,
+                            "usage":result.usage if result is not None else {},
+                            "model_calls":calls}
+                    with (folder/"decision_errors.jsonl").open("a",encoding="utf-8") as f:
+                        f.write(json.dumps(record,ensure_ascii=False,default=str)+"\n")
+                    print(json.dumps(record,ensure_ascii=False,indent=2,default=str),flush=True)
+                    if args.once:
+                        break
+                    # Refresh market/position before retrying, rather than repairing a stale order.
+                    if not retrying_invalid:
+                        queued.append({"event":"invalid_decision_retry","error":str(exc),
+                                       "instruction":"Return valid JSON matching the required schema. BUY/SELL require top-level thesis, invalidation, extension_condition and risk_pips. Each explanation must be nonempty and at most 600 characters."})
+                        retrying_invalid=True
+                    else:
+                        retrying_invalid=False
+                    time.sleep(5)
+                    continue
+                retrying_invalid=False
                 decision.update(known_at=packet["known_at"],origin_mid=packet["current_mid"],
                                 learning_update=result.payload.get("learning_update",""))
                 execution=None

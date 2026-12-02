@@ -30,12 +30,14 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--login",type=int,required=True)
     p.add_argument("--offset",type=int,default=2)
-    p.add_argument("--max-calls",type=int,default=20)
+    p.add_argument("--max-calls",type=int,default=None,help="Optional AI call limit; omitted means unlimited")
     p.add_argument("--once",action="store_true")
     mode=p.add_mutually_exclusive_group()
     mode.add_argument("--execute-demo",action="store_true")
     mode.add_argument("--reconcile-only",action="store_true",help="Recover existing confirmed order and print state; no new orders or AI calls")
     args=p.parse_args()
+    if args.max_calls is not None and args.max_calls < 1:
+        p.error("--max-calls must be positive when specified")
     if args.execute_demo and args.login != 400109406:
         p.error("Execution restricted to the authorized demo login")
     folder=ROOT/"research"/"demo_trader"/str(args.login)
@@ -85,7 +87,7 @@ def main():
                               "positions":[p._asdict() for p in positions],"account":funds,
                               "orders_sent":0,"model_calls":0},ensure_ascii=False,indent=2,allow_nan=False),flush=True)
             return
-        while calls<args.max_calls:
+        while args.max_calls is None or calls<args.max_calls:
             if not mt5.initialize():
                 raise RuntimeError("MT5 connection failed")
             if broker.journal.pending() is not None:

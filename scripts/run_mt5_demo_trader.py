@@ -27,9 +27,9 @@ from fxai.research.wait_review import LEARNING_PROMPT
 from fxai.research.llm import LLMConfig, generate_json_with_usage
 from fxai.research.trader_experience_bank import load_experience_bank
 
-FIXED_EXIT_PROMPT = """利用可能な情報から相場全体の構造、現在の価格位置、勢い、支持抵抗、ボラティリティ、変化の前兆を理解せよ。
-過去にも同じようなパターンがあるはずなので、参考にしろ。
-ポジションがなければ、BUYかSELLを選んで必ずエントリーせよ。どちらに、なぜ今入るのかをreasonに一言で説明せよ。
+FIXED_EXIT_PROMPT = """あなたはAUD/JPYの熟練トレーダーです。
+ポジションがなければ、相場の構造と過去の検証をもとに、今の価格を起点として上と下のどちらに先に10 pips届くと考えるかを判断してください。
+買いと売りを比べてBUYかSELLを選び、選んだ方向と今入る理由をreasonに一言で述べてください。
 risk_pipsは10とし、利確と損切りは注文価格からそれぞれ10 pipsに設定される。
 固定の利確・損切りがあるポジションの保有中は、HOLDを選び、protective_priceをnullにせよ。途中決済やストップ更新は行わない。
 この実験の売買指示を、上記の一般的なWAIT・EXITの指示より優先せよ。"""

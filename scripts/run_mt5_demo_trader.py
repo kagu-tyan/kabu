@@ -1,6 +1,7 @@
 """Integrated demo trader. Default is read-only; execution requires explicit opt-in."""
 import argparse
 import json
+import math
 import sys
 import time
 import msvcrt
@@ -25,6 +26,18 @@ from fxai.research.demo_live_learning import LiveLearning
 from fxai.research.wait_review import LEARNING_PROMPT
 from fxai.research.llm import LLMConfig, generate_json_with_usage
 from fxai.research.trader_experience_bank import load_experience_bank
+
+def parse_next_wake(payload, mid):
+    plan=payload.get("next_wake")
+    if not isinstance(plan,dict):
+        return None
+    upper,lower=plan.get("upper_price"),plan.get("lower_price")
+    reason=plan.get("reason")
+    if any(type(v) not in (int,float) or not math.isfinite(v) for v in (upper,lower)):
+        return None
+    if not 0<lower<mid<upper or not isinstance(reason,str) or not reason.strip() or len(reason)>600:
+        return None
+    return {"upper_price":upper,"lower_price":lower,"reason":reason}
 
 def main():
     p=argparse.ArgumentParser()
@@ -57,7 +70,8 @@ def main():
     wake=WakeMonitor()
     memories=[] if args.reconcile_only else load_experience_bank(ROOT/"research"/"trader_replays")
     llm=None if args.reconcile_only else LLMConfig.from_env()
-    prompt=SYSTEM_PROMPT+"\n"+ACTIVE_OPPORTUNITY_PROMPT+"\n"+LEARNING_PROMPT
+    prompt=SYSTEM_PROMPT+"\n"+ACTIVE_OPPORTUNITY_PROMPT+"\n"+LEARNING_PROMPT+\
+        '\n毎回、次に再分析したい上側価格と下側価格をPythonに伝えてから眠れ。現在のmidより上・下の価格を相場構造に基づいて指定せよ。売買注文ではない。JSONのトップレベルに next_wake: {"upper_price": number, "lower_price": number, "reason": "日本語の理由"} を追加せよ。'
     config=ReplayConfig(forecast_horizon=8,max_risk_pips=100,units=10000,max_drawdown_yen=10000)
     history_file=folder/"history_start.txt"
     if not history_file.exists():
@@ -73,6 +87,7 @@ def main():
     queued=[]
     calls=0
     bounds=None
+    next_wake=None
     retrying_invalid=False
     quote_paused=False
     def status(event, error=None):
@@ -108,11 +123,18 @@ def main():
                     status("quote_recovered")
                     quote_paused=False
                     wake=WakeMonitor()
+                    next_wake=None
                     queued=[{"event":"quote_recovered"}]
                 events=wake.observe(time.monotonic(),q.bid,q.ask,position,bounds)
+                if next_wake is not None:
+                    mid=(q.bid+q.ask)/2
+                    if mid>=next_wake["upper_price"] or mid<=next_wake["lower_price"]:
+                        events.append({"event":"ai_wake_price_reached","mid":mid,"target":next_wake})
+                        next_wake=None
                 events=queued+events
                 queued=[]
                 if events:
+                    next_wake=None
                     candles=load_mt5_m15_candles()
                     if not mt5.initialize():
                         raise RuntimeError("MT5 reconnect failed")
@@ -180,6 +202,10 @@ def main():
                         decision=execution.get("decision",decision)
                         if execution.get("refresh_required"):
                             queued.append({"event":"position_changed_during_decision"})
+                    next_wake=parse_next_wake(result.payload,packet["current_mid"])
+                    decision["next_wake"]=next_wake
+                    if next_wake is None:
+                        status("invalid_next_wake","Missing or invalid wake prices; existing wake rules remain active")
                     record={"decision":decision,"wake_events":events,"account":funds,"execution":execution,"orders_sent":int(bool(execution and execution.get("execution"))),"usage":result.usage}
                     with (folder/("execution.jsonl" if args.execute_demo else "preview.jsonl")).open("a",encoding="utf-8") as f:
                         f.write(json.dumps(record,ensure_ascii=False,allow_nan=False)+"\n")
@@ -200,6 +226,7 @@ def main():
                 if not quote_paused:
                     status("quote_paused", str(exc))
                 quote_paused=True
+                next_wake=None
                 queued=[]
                 if args.once:
                     break

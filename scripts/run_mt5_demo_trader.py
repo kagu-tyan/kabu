@@ -74,6 +74,13 @@ def main():
     calls=0
     bounds=None
     retrying_invalid=False
+    quote_paused=False
+    def status(event, error=None):
+        record={"event":event,"known_at":datetime.now(timezone.utc).isoformat(),
+                "error":error,"model_calls":calls}
+        with (folder/"runtime_events.jsonl").open("a",encoding="utf-8") as f:
+            f.write(json.dumps(record,ensure_ascii=False)+"\n")
+        print(json.dumps(record,ensure_ascii=False),flush=True)
     try:
         if args.reconcile_only:
             if not mt5.initialize():
@@ -88,92 +95,115 @@ def main():
                               "orders_sent":0,"model_calls":0},ensure_ascii=False,indent=2,allow_nan=False),flush=True)
             return
         while args.max_calls is None or calls<args.max_calls:
-            if not mt5.initialize():
-                raise RuntimeError("MT5 connection failed")
-            if broker.journal.pending() is not None:
-                broker.reconcile()
-            funds=synchronize(broker,state,account,history_start=history_start)
-            _,_,q,positions=broker.snapshot()
-            position=positions[0] if positions else None
-            events=wake.observe(time.monotonic(),q.bid,q.ask,position,bounds)
-            events=queued+events
-            queued=[]
-            if events:
-                candles=load_mt5_m15_candles()
+            future=None
+            try:
                 if not mt5.initialize():
-                    raise RuntimeError("MT5 reconnect failed")
+                    raise RuntimeError("MT5 connection failed")
+                if broker.journal.pending() is not None:
+                    broker.reconcile()
                 funds=synchronize(broker,state,account,history_start=history_start)
                 _,_,q,positions=broker.snapshot()
                 position=positions[0] if positions else None
-                now=datetime.now(timezone.utc)
-                m1,forming_m15=load_market_observations(broker,now=now)
-                packet=build_live_packet(candles,now=now,bid=q.bid,ask=q.ask,
-                    position=state.observed_position(position,now.isoformat()) if position else None,
-                    account=funds,memories=memories,recent_thoughts=state.data["recent"],notifications=events,recent_m1=m1[-30:])
-                packet.update(current_bid=float(q.bid),current_ask=float(q.ask),forming_m15=forming_m15,
-                    live_candle_note="M1 and forming M15 are broker BID bars; recorded spread is not historical ASK OHLC.")
-                context=packet["context"]
-                learning.mature(state,m1,now=now,offset=broker.offset,config=config)
-                previous=state.data["recent"][-1].get("known_at") if state.data["recent"] else None
-                packet.update(learning.packet(context,now,previous))
-                packet=model_evidence_packet(packet)
-                bounds=(context["range_low_96"],context["range_high_96"])
-                wake.called(time.monotonic())
-                future=pool.submit(generate_json_with_usage,prompt,json.dumps(packet,ensure_ascii=False,allow_nan=False),llm)
-                while not future.done():
-                    _,_,live_quote,live_positions=broker.snapshot()
-                    live_position=live_positions[0] if live_positions else None
-                    for event in wake.observe(time.monotonic(),live_quote.bid,live_quote.ask,live_position,bounds):
-                        event["observed_at"]=datetime.now(timezone.utc).isoformat()
-                        queued.append(event)
-                    time.sleep(5)
-                result=None
-                try:
-                    result=future.result()
-                    decision=validate_decision(result.payload,position,config)
-                except ValueError as exc:
-                    # Invalid JSON/decision is not a trading signal. Never send an order.
+                if quote_paused:
+                    status("quote_recovered")
+                    quote_paused=False
+                    wake=WakeMonitor()
+                    queued=[{"event":"quote_recovered"}]
+                events=wake.observe(time.monotonic(),q.bid,q.ask,position,bounds)
+                events=queued+events
+                queued=[]
+                if events:
+                    candles=load_mt5_m15_candles()
+                    if not mt5.initialize():
+                        raise RuntimeError("MT5 reconnect failed")
+                    funds=synchronize(broker,state,account,history_start=history_start)
+                    _,_,q,positions=broker.snapshot()
+                    position=positions[0] if positions else None
+                    now=datetime.now(timezone.utc)
+                    m1,forming_m15=load_market_observations(broker,now=now)
+                    packet=build_live_packet(candles,now=now,bid=q.bid,ask=q.ask,
+                        position=state.observed_position(position,now.isoformat()) if position else None,
+                        account=funds,memories=memories,recent_thoughts=state.data["recent"],notifications=events,recent_m1=m1[-30:])
+                    packet.update(current_bid=float(q.bid),current_ask=float(q.ask),forming_m15=forming_m15,
+                        live_candle_note="M1 and forming M15 are broker BID bars; recorded spread is not historical ASK OHLC.")
+                    context=packet["context"]
+                    learning.mature(state,m1,now=now,offset=broker.offset,config=config)
+                    previous=state.data["recent"][-1].get("known_at") if state.data["recent"] else None
+                    packet.update(learning.packet(context,now,previous))
+                    packet=model_evidence_packet(packet)
+                    bounds=(context["range_low_96"],context["range_high_96"])
+                    wake.called(time.monotonic())
+                    future=pool.submit(generate_json_with_usage,prompt,json.dumps(packet,ensure_ascii=False,allow_nan=False),llm)
                     calls+=1
-                    payload=result.payload if result is not None else None
-                    record={"event":"invalid_model_decision","error":str(exc),
-                            "payload":payload,"wake_events":events,"orders_sent":0,
-                            "usage":result.usage if result is not None else {},
-                            "model_calls":calls}
-                    with (folder/"decision_errors.jsonl").open("a",encoding="utf-8") as f:
-                        f.write(json.dumps(record,ensure_ascii=False,default=str)+"\n")
-                    print(json.dumps(record,ensure_ascii=False,indent=2,default=str),flush=True)
+                    while not future.done():
+                        _,_,live_quote,live_positions=broker.snapshot()
+                        live_position=live_positions[0] if live_positions else None
+                        for event in wake.observe(time.monotonic(),live_quote.bid,live_quote.ask,live_position,bounds):
+                            event["observed_at"]=datetime.now(timezone.utc).isoformat()
+                            queued.append(event)
+                        time.sleep(5)
+                    result=None
+                    try:
+                        result=future.result()
+                        decision=validate_decision(result.payload,position,config)
+                    except ValueError as exc:
+                        # Invalid JSON/decision is not a trading signal. Never send an order.
+                        payload=result.payload if result is not None else None
+                        record={"event":"invalid_model_decision","error":str(exc),
+                                "payload":payload,"wake_events":events,"orders_sent":0,
+                                "usage":result.usage if result is not None else {},
+                                "model_calls":calls}
+                        with (folder/"decision_errors.jsonl").open("a",encoding="utf-8") as f:
+                            f.write(json.dumps(record,ensure_ascii=False,default=str)+"\n")
+                        print(json.dumps(record,ensure_ascii=False,indent=2,default=str),flush=True)
+                        if args.once:
+                            break
+                        # Refresh market/position before retrying, rather than repairing a stale order.
+                        if not retrying_invalid:
+                            queued.append({"event":"invalid_decision_retry","error":str(exc),
+                                           "instruction":"Return valid JSON matching the required schema. BUY/SELL require top-level thesis, invalidation, extension_condition and risk_pips. Each explanation must be nonempty and at most 600 characters."})
+                            retrying_invalid=True
+                        else:
+                            retrying_invalid=False
+                        time.sleep(5)
+                        continue
+                    retrying_invalid=False
+                    decision.update(known_at=packet["known_at"],origin_mid=packet["current_mid"],
+                                    learning_update=result.payload.get("learning_update",""))
+                    execution=None
+                    if args.execute_demo:
+                        funds=synchronize(broker,state,account,history_start=history_start)
+                        execution=run_cycle(broker,state,account,result.payload,config,
+                            position.ticket if position else None,packet)
+                        funds=synchronize(broker,state,account,history_start=history_start)
+                        learning.remember(state.data["recent"])
+                        decision=execution.get("decision",decision)
+                        if execution.get("refresh_required"):
+                            queued.append({"event":"position_changed_during_decision"})
+                    record={"decision":decision,"wake_events":events,"account":funds,"execution":execution,"orders_sent":int(bool(execution and execution.get("execution"))),"usage":result.usage}
+                    with (folder/("execution.jsonl" if args.execute_demo else "preview.jsonl")).open("a",encoding="utf-8") as f:
+                        f.write(json.dumps(record,ensure_ascii=False,allow_nan=False)+"\n")
+                    print(json.dumps(record,ensure_ascii=False,indent=2),flush=True)
                     if args.once:
                         break
-                    # Refresh market/position before retrying, rather than repairing a stale order.
-                    if not retrying_invalid:
-                        queued.append({"event":"invalid_decision_retry","error":str(exc),
-                                       "instruction":"Return valid JSON matching the required schema. BUY/SELL require top-level thesis, invalidation, extension_condition and risk_pips. Each explanation must be nonempty and at most 600 characters."})
-                        retrying_invalid=True
-                    else:
-                        retrying_invalid=False
-                    time.sleep(5)
-                    continue
-                retrying_invalid=False
-                decision.update(known_at=packet["known_at"],origin_mid=packet["current_mid"],
-                                learning_update=result.payload.get("learning_update",""))
-                execution=None
-                if args.execute_demo:
-                    funds=synchronize(broker,state,account,history_start=history_start)
-                    execution=run_cycle(broker,state,account,result.payload,config,
-                        position.ticket if position else None,packet)
-                    funds=synchronize(broker,state,account,history_start=history_start)
-                    learning.remember(state.data["recent"])
-                    decision=execution.get("decision",decision)
-                    if execution.get("refresh_required"):
-                        queued.append({"event":"position_changed_during_decision"})
-                record={"decision":decision,"wake_events":events,"account":funds,"execution":execution,"orders_sent":int(bool(execution and execution.get("execution"))),"usage":result.usage}
-                with (folder/("execution.jsonl" if args.execute_demo else "preview.jsonl")).open("a",encoding="utf-8") as f:
-                    f.write(json.dumps(record,ensure_ascii=False,allow_nan=False)+"\n")
-                print(json.dumps(record,ensure_ascii=False,indent=2),flush=True)
-                calls+=1
+                time.sleep(5)
+            except RuntimeError as exc:
+                if str(exc) != "Stale or invalid quote":
+                    raise
+                # Never execute a decision made across a quote outage.
+                if future is not None:
+                    future.cancel()
+                    try:
+                        future.result()
+                    except Exception:
+                        pass
+                if not quote_paused:
+                    status("quote_paused", str(exc))
+                quote_paused=True
+                queued=[]
                 if args.once:
                     break
-            time.sleep(5)
+                time.sleep(5)
     finally:
         pool.shutdown(wait=True)
         mt5.shutdown()

@@ -10,6 +10,8 @@ def execute_decision(broker, raw, config, virtual_equity, expected_ticket):
         raise RuntimeError("Position changed during model decision")
     decision = validate_decision(raw, position, config)
     action = decision["action"]
+    if position and getattr(broker, "fixed_exit_pips", None) is not None and position.tp:
+        return {"decision": decision, "execution": None, "note": "Fixed take-profit and stop-loss active"}
     if action == "WAIT":
         return {"decision": decision, "execution": None}
     if action in ("BUY", "SELL"):

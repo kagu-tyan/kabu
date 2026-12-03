@@ -12,9 +12,11 @@ class DemoBroker:
     symbol = "AUDJPY"
     magic = 261201
     units = 10000
+    fixed_exit_pips = None
 
-    def __init__(self, login, offset_hours=2, journal_path=None, *, execution_enabled=False):
+    def __init__(self, login, offset_hours=2, journal_path=None, *, execution_enabled=False, fixed_exit_pips=None):
         self.login = int(login)
+        self.fixed_exit_pips = fixed_exit_pips
         self.execution_enabled = execution_enabled is True
         self.offset = offset_hours * 3600
         if journal_path is None:
@@ -176,7 +178,7 @@ class DemoBroker:
                     raise RuntimeError("Entry not confirmed")
                 if positions:
                     p = positions[0]
-                    if p.identifier != deal.position_id or p.type != request["type"] or abs(p.volume-request["volume"]) > 1e-8 or abs(p.sl-request["sl"]) > tolerance:
+                    if p.identifier != deal.position_id or p.type != request["type"] or abs(p.volume-request["volume"]) > 1e-8 or abs(p.sl-request["sl"]) > tolerance or ("tp" in request and abs(p.tp-request["tp"]) > tolerance):
                         raise RuntimeError("Entry position mismatch")
             evidence = {"deal": deal._asdict(), "positions": [p._asdict() for p in positions]}
             if "position" not in request and not positions:
@@ -200,11 +202,13 @@ class DemoBroker:
 
     def entry(self, action, risk_pips, virtual_equity):
         a,s,q,positions=self.snapshot()
+        if self.fixed_exit_pips is not None:
+            risk_pips = self.fixed_exit_pips
         if positions or action not in ("BUY","SELL"):
             raise RuntimeError("Invalid entry state")
         if not math.isfinite(risk_pips) or not 0<risk_pips<=100:
             raise RuntimeError("Invalid risk")
-        if not math.isfinite(virtual_equity) or virtual_equity<=90000:
+        if not math.isfinite(virtual_equity) or virtual_equity<=0 or (self.fixed_exit_pips is None and virtual_equity<=90000):
             raise DemoOrderRejected("Virtual drawdown limit")
         if q.ask-q.bid>0.03:
             raise DemoOrderRejected("Spread too wide")
@@ -215,10 +219,13 @@ class DemoBroker:
         if not s.volume_min<=volume<=s.volume_max or abs(volume/s.volume_step-round(volume/s.volume_step))>1e-7:
             raise RuntimeError("Invalid volume")
         margin=mt5.order_calc_margin(side,self.symbol,volume,price)
-        if margin is None or not math.isfinite(margin) or margin<0 or margin>virtual_equity or risk_pips*100>virtual_equity-90000:
+        if margin is None or not math.isfinite(margin) or margin<0 or margin>virtual_equity or (self.fixed_exit_pips is None and risk_pips*100>virtual_equity-90000):
             raise DemoOrderRejected("Virtual capital limit")
         stop=round(price+(-1 if buy else 1)*risk_pips*0.01,s.digits)
-        return self._send(dict(action=mt5.TRADE_ACTION_DEAL,symbol=self.symbol,volume=volume,type=side,price=price,sl=stop,deviation=10,type_filling=mt5.ORDER_FILLING_IOC,type_time=mt5.ORDER_TIME_GTC,magic=self.magic))
+        request = dict(action=mt5.TRADE_ACTION_DEAL,symbol=self.symbol,volume=volume,type=side,price=price,sl=stop,deviation=10,type_filling=mt5.ORDER_FILLING_IOC,type_time=mt5.ORDER_TIME_GTC,magic=self.magic)
+        if self.fixed_exit_pips is not None:
+            request["tp"] = round(price+(1 if buy else -1)*risk_pips*0.01,s.digits)
+        return self._send(request)
 
     def tighten(self, ticket, stop):
         _,s,q,positions=self.snapshot()

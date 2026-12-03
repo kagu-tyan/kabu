@@ -21,18 +21,18 @@ from fxai.data.demo_market_observations import load_market_observations
 from fxai.data.demo_trade_cycle import run_cycle, configure_recovery
 from fxai.data.mt5_live import load_mt5_m15_candles
 from fxai.research.live_trader_context import build_live_packet
-from fxai.research.trader_replay import SYSTEM_PROMPT, ACTIVE_OPPORTUNITY_PROMPT, ReplayConfig, validate_decision, model_evidence_packet
+from fxai.research.trader_replay import SYSTEM_PROMPT, ReplayConfig, validate_decision, model_evidence_packet
 from fxai.research.demo_live_learning import LiveLearning
 from fxai.research.wait_review import LEARNING_PROMPT
 from fxai.research.llm import LLMConfig, generate_json_with_usage
 from fxai.research.trader_experience_bank import load_experience_bank
 
-LIVE_TRADE_MANAGEMENT_PROMPT = """デモ運用でのエントリーと保有の計画を立てよ。
-BUY/SELLの前に、最初に取りに行く具体的な価格と狙う値幅をthesisに書け。節目に届く前に入る、抜けたところで入る、抜けた後の戻りを待つ、のうち今の入り方を選んだ理由をreasonに書け。節目の一時的な抜けや反発を想定し、どこまでの逆行なら仮説が成立するか、どの値動きなら仮説が崩れるかをinvalidationに書け。次の目標までの値幅が費用とリスクに見合うかを、今のエントリー候補価格から判断せよ。
-
-extension_conditionには、最初の目標に到達した後も保有するために必要な具体的な値動きと、どんな戻りや失速なら決済を検討するかを書け。既存ポジションでは当初の計画と観測された動きを照合せよ。最初の目標に到達した後は、そこから先の値幅を狙う根拠が実際に出たか、含み益を返すリスクに見合うかを判断せよ。続伸の根拠が確認できればHOLDを選べる。戻りや失速で続伸の根拠が崩れたら、自分でEXITを選ぶことも検討せよ。到達しただけで機械的に決済せず、元の仮説がまだ崩れていないという理由だけで保有を続けるな。
-
-ストップ変更は、どの支持抵抗や戻りの構造を根拠に置くかを説明せよ。建値に戻すこと自体を変更理由にするな。保有中のnext_wakeのreasonには、各価格で何を観察して保有・ストップ変更・決済を見直すかを書け。既存のストップ、資金保護、発注制約を守れ。"""
+FIXED_EXIT_PROMPT = """利用可能な情報から相場全体の構造、現在の価格位置、勢い、支持抵抗、ボラティリティ、変化の前兆を理解せよ。
+過去にも同じようなパターンがあるはずなので、参考にしろ。
+ポジションがなければ、BUYかSELLを選んで必ずエントリーせよ。どちらに、なぜ今入るのかをreasonに一言で説明せよ。
+risk_pipsは10とし、利確と損切りは注文価格からそれぞれ10 pipsに設定される。
+固定の利確・損切りがあるポジションの保有中は、HOLDを選び、protective_priceをnullにせよ。途中決済やストップ更新は行わない。
+この実験の売買指示を、上記の一般的なWAIT・EXITの指示より優先せよ。"""
 
 
 def parse_next_wake(payload, mid):
@@ -70,7 +70,7 @@ def main():
     except OSError:
         lock.close()
         raise RuntimeError("Another trader is already running")
-    broker=DemoBroker(args.login,args.offset,str(folder/"orders.sqlite"),execution_enabled=args.execute_demo)
+    broker=DemoBroker(args.login,args.offset,str(folder/"orders.sqlite"),execution_enabled=args.execute_demo,fixed_exit_pips=10)
     account=VirtualAccount(str(folder/"account.sqlite"),args.login)
     state=TraderState(folder/"state.json",args.login)
     configure_recovery(broker,state)
@@ -78,7 +78,7 @@ def main():
     wake=WakeMonitor()
     memories=[] if args.reconcile_only else load_experience_bank(ROOT/"research"/"trader_replays")
     llm=None if args.reconcile_only else LLMConfig.from_env()
-    prompt=SYSTEM_PROMPT+"\n"+LIVE_TRADE_MANAGEMENT_PROMPT+"\n"+ACTIVE_OPPORTUNITY_PROMPT+"\n"+LEARNING_PROMPT+\
+    prompt=SYSTEM_PROMPT.split("\n\n", 1)[1]+"\n"+LEARNING_PROMPT+"\n"+FIXED_EXIT_PROMPT+\
         '\n毎回、次に再分析したい上側価格と下側価格をPythonに伝えてから眠れ。現在のmidより上・下の価格を相場構造に基づいて指定せよ。売買注文ではない。JSONのトップレベルに next_wake: {"upper_price": number, "lower_price": number, "reason": "日本語の理由"} を追加せよ。'
     config=ReplayConfig(forecast_horizon=8,max_risk_pips=100,units=10000,max_drawdown_yen=10000)
     history_file=folder/"history_start.txt"

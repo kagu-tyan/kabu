@@ -26,10 +26,6 @@ def run_cycle(broker, state, account, raw, config, expected_ticket, packet):
                     origin_bid=packet.get("current_bid"), origin_ask=packet.get("current_ask"),
                     observed_context=packet["context"], learning_update=raw.get("learning_update",""))
     state.record(decision)
-    if decision["action"] in ("BUY","SELL"):
-        remaining = 10000-funds["drawdown_yen"]
-        if funds["entry_blocked"] or decision["plan"]["risk_pips"]*100 > remaining:
-            return {"decision":decision,"execution":None,"note":"Virtual capital protection"}
     configure_recovery(broker, state)
     broker.decision_context = decision
     try:

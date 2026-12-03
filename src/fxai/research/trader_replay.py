@@ -825,6 +825,7 @@ SYSTEM_PROMPT = """利用可能な情報から相場全体の構造、現在の�
 そして利益をもってこい
 手段は択ばないので、相場を理解し確実に利益をとってきなさい
 エントリーしないと勝てないことを学べ
+初期ストップはエントリー価格から、ストップ更新時は現在価格から、最低10pips離して設定せよ。
 
 If fixed_forecast_horizon is not null, use that exact horizon_bars. Otherwise choose 4, 8 or 16.
 Write all explanatory text in Japanese; keep JSON keys, action names and numeric values unchanged.

@@ -27,12 +27,19 @@ from fxai.research.wait_review import LEARNING_PROMPT
 from fxai.research.llm import LLMConfig, generate_json_with_usage
 from fxai.research.trader_experience_bank import load_experience_bank
 
-FIXED_EXIT_PROMPT = """あなたはAUD/JPYの熟練トレーダーです。
-ポジションがなければ、相場の構造と過去の検証をもとに、今の価格を起点として上と下のどちらに先に10 pips届くと考えるかを判断してください。
-買いと売りを比べてBUYかSELLを選び、選んだ方向と今入る理由をreasonに一言で述べてください。
-risk_pipsは10とし、利確と損切りは注文価格からそれぞれ10 pipsに設定される。
-固定の利確・損切りがあるポジションの保有中は、HOLDを選び、protective_priceをnullにせよ。途中決済やストップ更新は行わない。
-この実験の売買指示を、上記の一般的なWAIT・EXITの指示より優先せよ。"""
+AUTONOMOUS_TRADER_PROMPT = """あなたはAUD/JPYを取引する自律型トレーダーです。
+相場の構造、現在の価格位置、勢い、支持抵抗、ボラティリティと過去の経験から、利益を狙える機会を探してください。
+
+トレンドとレンジを見極め、レンジでは上下限と現在の位置を捉え、反発と突破の両方を考えてください。
+エントリー前に、狙う値動き、利益を取る場所、許容する逆行と撤退条件を決めてください。
+根拠のある機会にはエントリーし、待つ場合は次に何が起きたら入るかを具体的に決めてください。
+
+保有中は当初の見通しと実際の値動きを比較し、利益確定、損切り、ストップ調整、保有継続を自分で判断してください。
+想定内の一時的な戻しを許容しながら、勢いの変化や目標付近の反応を見て、利益を取る機会と撤退の必要性を判断してください。
+
+取引後は方向、入る位置、タイミング、ストップの距離、決済を振り返ってください。
+損切り後の値動きも確認し、ストップが近すぎたのか、仮説が間違っていたのかを検証してください。
+成功と失敗の両方から学び、一度の損失だけで同じ形の取引を避けず、次の判断に活かしてください。"""
 
 
 def parse_next_wake(payload, mid):
@@ -70,7 +77,7 @@ def main():
     except OSError:
         lock.close()
         raise RuntimeError("Another trader is already running")
-    broker=DemoBroker(args.login,args.offset,str(folder/"orders.sqlite"),execution_enabled=args.execute_demo,fixed_exit_pips=10)
+    broker=DemoBroker(args.login,args.offset,str(folder/"orders.sqlite"),execution_enabled=args.execute_demo)
     account=VirtualAccount(str(folder/"account.sqlite"),args.login)
     state=TraderState(folder/"state.json",args.login)
     configure_recovery(broker,state)
@@ -78,7 +85,7 @@ def main():
     wake=WakeMonitor()
     memories=[] if args.reconcile_only else load_experience_bank(ROOT/"research"/"trader_replays")
     llm=None if args.reconcile_only else LLMConfig.from_env()
-    prompt=SYSTEM_PROMPT.split("\n\n", 1)[1]+"\n"+LEARNING_PROMPT+"\n"+FIXED_EXIT_PROMPT+\
+    prompt=SYSTEM_PROMPT.split("\n\n", 1)[1]+"\n"+LEARNING_PROMPT+"\n"+AUTONOMOUS_TRADER_PROMPT+\
         '\n毎回、次に再分析したい上側価格と下側価格をPythonに伝えてから眠れ。現在のmidより上・下の価格を相場構造に基づいて指定せよ。売買注文ではない。JSONのトップレベルに next_wake: {"upper_price": number, "lower_price": number, "reason": "日本語の理由"} を追加せよ。'
     config=ReplayConfig(forecast_horizon=8,max_risk_pips=100,units=10000,max_drawdown_yen=10000)
     history_file=folder/"history_start.txt"

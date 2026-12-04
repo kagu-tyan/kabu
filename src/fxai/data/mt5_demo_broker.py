@@ -208,7 +208,7 @@ class DemoBroker:
             raise RuntimeError("Invalid entry state")
         if not math.isfinite(risk_pips) or not 0<risk_pips<=100:
             raise RuntimeError("Invalid risk")
-        if not math.isfinite(virtual_equity) or virtual_equity<=0 or (self.fixed_exit_pips is None and virtual_equity<=90000):
+        if not math.isfinite(virtual_equity) or virtual_equity<=0:
             raise DemoOrderRejected("Virtual drawdown limit")
         if q.ask-q.bid>0.03:
             raise DemoOrderRejected("Spread too wide")
@@ -219,7 +219,7 @@ class DemoBroker:
         if not s.volume_min<=volume<=s.volume_max or abs(volume/s.volume_step-round(volume/s.volume_step))>1e-7:
             raise RuntimeError("Invalid volume")
         margin=mt5.order_calc_margin(side,self.symbol,volume,price)
-        if margin is None or not math.isfinite(margin) or margin<0 or margin>virtual_equity or (self.fixed_exit_pips is None and risk_pips*100>virtual_equity-90000):
+        if margin is None or not math.isfinite(margin) or margin<0 or margin>virtual_equity:
             raise DemoOrderRejected("Virtual capital limit")
         stop=round(price+(-1 if buy else 1)*risk_pips*0.01,s.digits)
         request = dict(action=mt5.TRADE_ACTION_DEAL,symbol=self.symbol,volume=volume,type=side,price=price,sl=stop,deviation=10,type_filling=mt5.ORDER_FILLING_IOC,type_time=mt5.ORDER_TIME_GTC,magic=self.magic)

@@ -7,6 +7,8 @@ from typing import Any
 
 import requests
 
+from fxai.research.windows_credentials import read_trader_key
+
 
 @dataclass(frozen=True)
 class LLMConfig:
@@ -19,9 +21,9 @@ class LLMConfig:
 
     @classmethod
     def from_env(cls) -> "LLMConfig":
-        api_key = os.environ.get("OPENAI_API_KEY") or os.environ.get("LLM_API_KEY")
+        api_key = os.environ.get("OPENAI_API_KEY") or os.environ.get("LLM_API_KEY") or read_trader_key()
         if not api_key:
-            raise RuntimeError("Set OPENAI_API_KEY or LLM_API_KEY to enable LLM hypothesis generation.")
+            raise RuntimeError("Set OPENAI_API_KEY or LLM_API_KEY, or save a Windows Trader key using scripts/save_trader_api_key.ps1.")
         if api_key.strip() in {"自分のキー", "YOUR_API_KEY", "your_api_key", "sk-xxx"}:
             raise RuntimeError(
                 "OPENAI_API_KEY is still a placeholder. Set your real OpenAI API key, not 自分のキー."

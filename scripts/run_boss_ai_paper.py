@@ -15,6 +15,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"src"))
 from fxai.research.boss_physics import PROMPT, load_model, observation, ticks_to_bars
 from fxai.research.boss_paper import PaperAccount
+from fxai.research.boss_context import REVIEW_PROMPT, compact_packet, encode, input_audit, physics_review
 
 
 def snapshot(mt5, login, offset):
@@ -64,6 +65,8 @@ def main():
     p.add_argument("--compare",action="store_true",help="Also call a separate baseline AI; increases API costs")
     p.add_argument("--max-calls",type=int,default=20,help="Maximum calls per variant")
     p.add_argument("--once",action="store_true")
+    p.add_argument("--full-context",action="store_true",help="Disable experience compaction for comparison")
+    p.add_argument("--verbose",action="store_true",help="Print full decision and input audit; full JSONL is always saved")
     p.add_argument("--physics-only",action="store_true",help="Print observations once; no AI calls")
     args=p.parse_args()
     if args.max_calls<1:p.error("Positive max-calls required")
@@ -99,8 +102,18 @@ def main():
     out.mkdir(parents=True,exist_ok=False)
     def log(record):
         with (out/"events.jsonl").open("a",encoding="utf-8") as f:f.write(json.dumps(record,ensure_ascii=False,allow_nan=False)+"\n")
-        print(json.dumps(record,ensure_ascii=False,allow_nan=False),flush=True)
-    log(dict(event="start",orders_sent=0,variants=variants,trained=model is not None,model_cutoff=model["cutoff"] if model else None,llm=llm.model))
+        shown=record
+        if not args.verbose and record.get("event")=="input_audit":
+            audit=record["audit"]
+            shown={**record,"audit":{k:audit[k] for k in ("system_prompt","packet_before","packet_after")}}
+            shown["audit"]["largest_sections"]=sorted(audit["fields"].items(),key=lambda item:item[1]["before"]["utf8_bytes"],reverse=True)[:5]
+        elif not args.verbose and record.get("event")=="decision":
+            d=record["decision"]
+            shown={**{k:record[k] for k in ("event","variant","paper_action","cash_yen","equity_yen","sampled_dd_yen","closed_trades","usage","orders_sent")},
+                   "decision":{k:d[k] for k in ("action","market_read","reason","forecast","learning_update","boss_review") if k in d},
+                   "next_wake":record.get("next_wake")}
+        print(json.dumps(shown,ensure_ascii=False,allow_nan=False),flush=True)
+    log(dict(event="start",orders_sent=0,variants=variants,trained=model is not None,model_cutoff=model["cutoff"] if model else None,llm=llm.model,compacted=not args.full_context,log_path=str(out/"events.jsonl")))
     if not mt5.initialize():raise RuntimeError("MT5 initialize failed")
     def quote():return snapshot(mt5,args.login,args.offset)
     try:
@@ -132,11 +145,17 @@ def main():
                     packet["simulation_note"]="quote sampled only; no real fills, no swap"
                     if name=="boss":packet["boss_physics"]=physics
                     s["calls"]+=1;s["last"]=now;s["wake"]=None
+                    prompt=common+("\n"+PROMPT+"\n"+REVIEW_PROMPT if name=="boss" else "")
+                    sent=packet if args.full_context else compact_packet(packet)
+                    audit=input_audit(prompt,packet,sent)
+                    log(dict(event="input_audit",variant=name,audit=audit,orders_sent=0))
+                    result=None
                     try:
-                        result=generate_json_with_usage(common+("\n"+PROMPT if name=="boss" else ""),json.dumps(packet,ensure_ascii=False,allow_nan=False),llm)
+                        result=generate_json_with_usage(prompt,encode(sent),llm)
                         d=validate_decision(result.payload,packet["position"],cfg)
+                        if name=="boss":d["boss_review"]=physics_review(result.payload.get("boss_review"),physics)
                     except (ValueError,RuntimeError) as e:
-                        log(dict(event="decision_rejected",variant=name,error=type(e).__name__,orders_sent=0));continue
+                        log(dict(event="decision_rejected",variant=name,error=type(e).__name__,usage=result.usage if result else None,orders_sent=0));continue
                     # Execute only against a fresh simulated quote, not the old observation.
                     try:ev_bid,ev_ask=quote()
                     except RuntimeError:
@@ -147,7 +166,7 @@ def main():
                     s["thoughts"].append(d);s["wake"]=parse_next_wake(result.payload,(ev_bid+ev_ask)/2)
                     log(dict(event="decision",variant=name,decision=d,physics=physics if name=="boss" else None,paper_action=filled,
                              cash_yen=a.cash,equity_yen=a.equity(ev_bid,ev_ask),sampled_dd_yen=a.max_dd,position=a.position,
-                             closed_trades=len(a.trades),usage=result.usage,orders_sent=0))
+                             closed_trades=len(a.trades),usage=result.usage,next_wake=s["wake"],orders_sent=0))
                 if args.once:break
             time.sleep(5)
     except KeyboardInterrupt:

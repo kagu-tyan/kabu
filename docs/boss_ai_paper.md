@@ -42,3 +42,9 @@ activity_status=available を確認。MT5の時差・tick取得を検証する�
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p test_boss_physics.py -v
 ```
+
+## 活用記録と入力サイズの監査（更新）
+各判断に boss_review（reach/activity/v1_motion ごとの used・ignored・unavailable と理由）を求め、実際に渡した値も記録する。不正・欠落は明示し、自律判断そのものは拒否・変更しない。AIの自己申告であり因果的効果の証明ではない。
+
+既存経験の同一IDの重複を除去し、近い例4件・勝ち例2件・負け例2件を最大限保持する。重複した長文や過去の仮想価格パスを省き、元の標本数・集計統計・現相場・ポジションの原始計画・BOSS入力は維持する。通常時はこの軽量表示を利用し、--full-context を指定すると従来の経験パケットに戻る。--verbose でコンソールに詳細を出力でき、JSONLには常に詳細を保存する。
+input_audit はフィールドごとのJSON文字数とUTF-8バイト数であり、厳密なトークン数ではない。実際のAPI入力トークンは usage.prompt_tokens を参照。同じ条件で比較する場合も市場やAI応答等が変わるため厳密な因果比較には固定リプレイが必要。

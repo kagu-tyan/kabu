@@ -46,7 +46,7 @@ ACTIONS = ("WAIT", "BUY", "SELL", "HOLD", "EXIT")
 class ReplayConfig:
     start_index: int = 2000
     bars: int = 48
-    max_calls: int = 24
+    max_calls: int | None = 24  # None: no decision-call budget
     flat_interval: int = 4
     max_hold_bars: int = 32
     initial_cash: float = 100000.0
@@ -88,7 +88,9 @@ class ReplayConfig:
             raise ValueError("Invalid reflection call budget")
         if self.forecast_horizon is not None and (type(self.forecast_horizon) is not int or self.forecast_horizon not in HORIZONS):
             raise ValueError("Invalid fixed forecast horizon")
-        for name in ("start_index", "bars", "max_calls", "flat_interval", "max_hold_bars", "units"):
+        if self.max_calls is not None and (type(self.max_calls) is not int or self.max_calls <= 0):
+            raise ValueError("Invalid max_calls")
+        for name in ("start_index", "bars", "flat_interval", "max_hold_bars", "units"):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(f"Invalid {name}")
@@ -1022,7 +1024,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         if pos and not contiguous:
             close_trade(i, price(row, pos["side"], "open"), "gap_exit")
             pending = None
-        if pos and calls >= config.max_calls and (not pending or pending["action"] != "EXIT"):
+        if (pos and config.max_calls is not None and calls >= config.max_calls
+                and (not pending or pending["action"] != "EXIT")):
             close_trade(i, price(row, pos["side"], "open"), "decision_budget")
             pending = None
         if pending:
@@ -1118,7 +1121,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                     journal.append({"event": "wait_review", **review})
         if stopped or (i == end and not config.terminal_decision):
             break
-        if calls >= config.max_calls:
+        if config.max_calls is not None and calls >= config.max_calls:
             # Continue observing until replay end to score outstanding forecasts.
             decision_gate["budget_skipped_bars"] += 1
             continue
@@ -1294,7 +1297,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             pos["reviews"].append(decision)
         pending = decision
         # Never open a position when the budget cannot support any subsequent review.
-        if not pos and calls >= config.max_calls and decision["action"] in ("BUY","SELL"):
+        if (not pos and config.max_calls is not None and calls >= config.max_calls
+                and decision["action"] in ("BUY","SELL")):
             pending = None
             journal.append({"known_at": known_at, "event": "entry_rejected", "reason": "no_review_budget"})
 

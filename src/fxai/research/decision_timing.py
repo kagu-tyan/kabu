@@ -10,7 +10,7 @@ TIMING_PROMPT = """decision_timing is a program-generated attention alert, not a
 
 def early_limit(max_calls):
     # Prespecified attention quota, not tuned to a replay's profits.
-    return max_calls // 4
+    return None if max_calls is None else max_calls // 4
 
 
 def observe(data, context, i, previous_index):
@@ -74,7 +74,7 @@ def observe(data, context, i, previous_index):
 
 def choose_timing(observed, *, holding, flat_interval, calls, max_calls, early_used):
     """Normal cadence resets after any decision. Early reviews use the same cap."""
-    if calls >= max_calls:
+    if max_calls is not None and calls >= max_calls:
         reason = "budget_exhausted"
     elif holding:
         reason = "holding"
@@ -84,13 +84,13 @@ def choose_timing(observed, *, holding, flat_interval, calls, max_calls, early_u
         reason = "scheduled"
     elif not observed["flags"]:
         reason = "not_due"
-    elif early_used >= early_limit(max_calls):
+    elif max_calls is not None and early_used >= early_limit(max_calls):
         reason = "early_quota"
-    elif max_calls-calls <= 1:
+    elif max_calls is not None and max_calls-calls <= 1:
         reason = "early_budget"
     else:
         reason = "early_change"
     return {**observed, "reason": reason,
             "due": reason in ("holding", "scheduled", "early_change"),
-            "calls_remaining_before_decision": max_calls-calls,
-            "early_remaining_before_decision": max(0,early_limit(max_calls)-early_used)}
+            "calls_remaining_before_decision": None if max_calls is None else max_calls-calls,
+            "early_remaining_before_decision": None if max_calls is None else max(0,early_limit(max_calls)-early_used)}

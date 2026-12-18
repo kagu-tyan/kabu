@@ -1,4 +1,4 @@
-"""Paired retrospective AI replay with identical data, settings and capped calls."""
+"""Retrospective BOSS-only or paired AI replay, with optional decision budget."""
 from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
@@ -48,18 +48,26 @@ def causal_observation(m1, known_at, model):
     return result
 
 
-def main():
+def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--split-manifest", type=Path, required=True)
     p.add_argument("--model", type=Path, required=True)
     p.add_argument("--start-index", type=int, default=4000)
     p.add_argument("--bars", type=int, default=96)
-    p.add_argument("--max-calls", type=int, default=12)
+    p.add_argument("--max-calls", type=int, default=12, help="Decision budget per variant; 0 disables it")
+    p.add_argument("--variant", choices=("both", "boss", "baseline"), default="both")
     p.add_argument("--llm-model", default="gpt-6-luna")
     p.add_argument("--use-llm", action="store_true", help="Explicitly permit paid calls")
-    a = p.parse_args()
-    if not 1 <= a.max_calls <= 100 or not 1 <= a.bars <= 2000:
-        p.error("Invalid capped replay range")
+    a = p.parse_args(argv)
+    if not 0 <= a.max_calls <= 100 or not 1 <= a.bars <= 2000:
+        p.error("Require 0..100 calls (0 = unlimited), 1..2000 bars")
+    return a
+
+
+def main():
+    a = parse_args()
+    variants = ("baseline", "boss") if a.variant == "both" else (a.variant,)
+    max_calls = a.max_calls or None
     model = load_model(a.model)
     paths = load_partition_manifest(a.split_manifest)
     research = prepare_candles(pd.read_parquet(paths["research_candles"]))
@@ -77,7 +85,7 @@ def main():
     m1 = minute_features(minutes)
     data = pd.concat([research, selected], ignore_index=True)
     config = ReplayConfig(start_index=len(research)+a.start_index, bars=a.bars,
-                          max_calls=a.max_calls, units=10000, initial_cash=100000,
+                          max_calls=max_calls, units=10000, initial_cash=100000,
                           max_risk_pips=100, max_drawdown_yen=10000,
                           forecast_horizon=8, dynamic_timing=True,
                           wait_learning=True, post_exit_learning=True)
@@ -86,9 +94,11 @@ def main():
     common = SYSTEM_PROMPT+"\n"+LEARNING_PROMPT+"\n"+TIMING_PROMPT
     out = ROOT/"research"/"boss_ai_replays"/datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     out.mkdir(parents=True, exist_ok=False)
-    print("RANGE", start, end, "MODE", "LLM" if llm else "SMOKE", "MAX_CALLS_TOTAL", a.max_calls*2, flush=True)
+    print("RANGE", start, end, "MODE", "LLM" if llm else "SMOKE",
+          "VARIANTS", ",".join(variants), "MAX_CALLS_TOTAL",
+          "UNLIMITED" if max_calls is None else max_calls*len(variants), flush=True)
     summary = {}
-    for variant in ("baseline", "boss"):
+    for variant in variants:
         audits = []
         prompt = common + ("\n"+BOSS_PROMPT+"\n"+REVIEW_PROMPT if variant=="boss" else "")
         def decide(packet):
@@ -119,6 +129,7 @@ def main():
         (out/(variant+".json")).write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
         summary[variant] = {"metrics":result["metrics"], "calls":result["calls"],
                             "stopped":result["stopped"], "processed_through_bar":result["processed_through_bar"],
+                            "max_calls":max_calls, "budget_skipped_bars":result["decision_gate"]["budget_skipped_bars"],
                             "decision_errors":sum(e["event"]=="decision_error" for e in result["journal"]),
                             "physics_available":sum(e.get("physics",{}).get("activity_status")=="available" for e in audits)}
         print("RESULT",variant,json.dumps(summary[variant]),flush=True)

@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd
 from fxai.research.boss_physics import PROMPT, M, load_model, observation
 from fxai.research.boss_context import REVIEW_PROMPT, compact_packet, physics_review
+from fxai.research.boss_physics_first import PHYSICS_FIRST_PROMPT, physics_first_packet, physics_first_review
 from fxai.research.partitions import load_partition_manifest, file_sha256
 from fxai.research.minute_monitor import load_cached_minutes
 from fxai.research.llm import LLMConfig, generate_json_with_usage
@@ -55,7 +56,7 @@ def parse_args(argv=None):
     p.add_argument("--start-index", type=int, default=4000)
     p.add_argument("--bars", type=int, default=96)
     p.add_argument("--max-calls", type=int, default=12, help="Decision budget per variant; 0 disables it")
-    p.add_argument("--variant", choices=("both", "boss", "baseline"), default="both")
+    p.add_argument("--variant", choices=("both", "boss", "baseline", "boss3", "physics-compare"), default="both")
     p.add_argument("--llm-model", default="gpt-6-luna")
     p.add_argument("--use-llm", action="store_true", help="Explicitly permit paid calls")
     a = p.parse_args(argv)
@@ -66,7 +67,7 @@ def parse_args(argv=None):
 
 def main():
     a = parse_args()
-    variants = ("baseline", "boss") if a.variant == "both" else (a.variant,)
+    variants = {"both": ("baseline", "boss"), "physics-compare": ("boss", "boss3")}.get(a.variant, (a.variant,))
     max_calls = a.max_calls or None
     model = load_model(a.model)
     paths = load_partition_manifest(a.split_manifest)
@@ -100,13 +101,17 @@ def main():
     summary = {}
     for variant in variants:
         audits = []
-        prompt = common + ("\n"+BOSS_PROMPT+"\n"+REVIEW_PROMPT if variant=="boss" else "")
+        prompt = common + ("\n"+BOSS_PROMPT+"\n"+REVIEW_PROMPT if variant in ("boss", "boss3") else "")
+        if variant == "boss3":
+            prompt = PHYSICS_FIRST_PROMPT + "\n" + prompt
         def decide(packet):
             packet = compact_packet(packet)
             physics = None
-            if variant == "boss":
+            if variant in ("boss", "boss3"):
                 physics = causal_observation(m1, packet["known_at"], model)
                 packet["boss_physics"] = physics
+            if variant == "boss3":
+                packet = physics_first_packet(packet, audits)
             if llm:
                 result = generate_json_with_usage(prompt, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
                 raw, usage = result.payload, result.usage
@@ -116,6 +121,9 @@ def main():
             if physics is not None:
                 audit["physics"] = physics
                 audit["boss_review"] = physics_review(raw.get("boss_review"), physics)
+            if variant == "boss3":
+                audit["physics_first_review"] = physics_first_review(raw.get("physics_first_review"))
+                audit["physics_comparison"] = packet["physics_comparison"]
             audits.append(audit)
             print("DECISION", variant, packet["known_at"], raw.get("action"),
                   physics.get("activity_status") if physics else "", flush=True)
@@ -126,6 +134,9 @@ def main():
                       selection_sha256=file_sha256(paths["selection_candles"]),
                       start_index=a.start_index, external_experience_bank=False,
                       retrospective=True, execution_interval_minutes=15)
+        if variant == "boss3":
+            import hashlib
+            result.update(physics_first_version="v1", prompt_sha256=hashlib.sha256(prompt.encode("utf-8")).hexdigest())
         (out/(variant+".json")).write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
         summary[variant] = {"metrics":result["metrics"], "calls":result["calls"],
                             "stopped":result["stopped"], "processed_through_bar":result["processed_through_bar"],

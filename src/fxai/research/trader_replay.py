@@ -878,7 +878,7 @@ def validate_self_review(raw):
 
 
 def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Callable[[dict], dict] | None = None,
-           experience_memories: list[dict] | None = None, minute_candles=None):
+           experience_memories: list[dict] | None = None, minute_candles=None, minute_attention=None):
     """Return explicit decision journal, completed trades, and forecast scoring.
 
     The callback receives only the packet as of that completed bar. No orders.
@@ -896,6 +896,8 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
     market_data = data
     market_context = build_market_context(market_data)
     minute_mode = minute_candles is not None
+    if minute_attention is not None and not minute_mode:
+        raise ValueError("Minute attention requires M1 candles")
     scale = 15 if minute_mode else 1
     step = STEP / scale
     start = config.start_index
@@ -1126,8 +1128,12 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             decision_gate["budget_skipped_bars"] += 1
             continue
         timing = None
-        wake_events = market_monitor.check(data, i) if minute_mode else []
-        if minute_mode and pos:
+        if minute_attention is not None:
+            prior = recent[-1]["origin_index"] if recent else None
+            wake_events = minute_attention(data, i, prior, bool(pos))
+        else:
+            wake_events = market_monitor.check(data, i) if minute_mode else []
+        if minute_mode and pos and minute_attention is None:
             # Notify once per newly reached 10-pip profit tier, using executable close prices.
             profit_pips = (price(row, pos["side"], "close") - pos["entry_price"]) * pos["side"] / PIP
             profit_tier = max(0, int((profit_pips + 1e-9) // 10))
@@ -1277,7 +1283,7 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
         decision.update(known_at=known_at, observed_context=current, origin_mid=float(row["close_mid"]), origin_index=i)
         benchmarks = forecast_benchmarks(packet["market_experience"], decision["forecast"]["horizon_bars"])
         journal.append({"event": "decision", **decision, "forecast_feedback": feedback,
-                        **({"wake_reasons": wake_events if recent else [{"event": "initial_start"}, *wake_events]} if minute_mode else {}),
+                        **({"wake_reasons": wake_events if recent or minute_attention is not None else [{"event": "initial_start"}, *wake_events]} if minute_mode else {}),
                         "context_change": context_change, "forecast_benchmarks": benchmarks,
                         "location_playbook": packet["location_playbook"],
                         "past_trader_experience": packet["past_trader_experience"],

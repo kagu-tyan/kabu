@@ -13,6 +13,7 @@ import pandas as pd
 from fxai.research.boss_physics import PROMPT, M, load_model, observation
 from fxai.research.boss_context import REVIEW_PROMPT, compact_packet, physics_review
 from fxai.research.boss_physics_first import PHYSICS_FIRST_PROMPT, physics_first_packet, physics_first_review
+from boss_motion_context import MotionHistory, MOTION_HISTORY_PROMPT, VERSION as MOTION_HISTORY_VERSION, remove_profit_pressure
 from fxai.research.partitions import load_partition_manifest, file_sha256
 from fxai.research.minute_monitor import load_cached_minutes
 from fxai.research.llm import LLMConfig, generate_json_with_usage
@@ -65,7 +66,7 @@ def parse_args(argv=None):
     p.add_argument("--start-index", type=int, default=4000)
     p.add_argument("--bars", type=int, default=96)
     p.add_argument("--max-calls", type=int, default=12, help="Decision budget per variant; 0 disables it")
-    p.add_argument("--variant", choices=("both", "boss", "baseline", "boss3", "boss4", "physics-compare", "duration-compare"), default="both")
+    p.add_argument("--variant", choices=("both", "boss", "baseline", "boss3", "boss4", "boss5", "physics-compare", "duration-compare", "motion-compare"), default="both")
     p.add_argument("--llm-model", default="gpt-6-luna")
     p.add_argument("--use-llm", action="store_true", help="Explicitly permit paid calls")
     a = p.parse_args(argv)
@@ -76,7 +77,7 @@ def parse_args(argv=None):
 
 def main():
     a = parse_args()
-    variants = {"both": ("baseline", "boss"), "physics-compare": ("boss", "boss3"), "duration-compare": ("boss3", "boss4")}.get(a.variant, (a.variant,))
+    variants = {"both": ("baseline", "boss"), "physics-compare": ("boss", "boss3"), "duration-compare": ("boss3", "boss4"), "motion-compare": ("boss4", "boss5")}.get(a.variant, (a.variant,))
     max_calls = a.max_calls or None
     model = load_model(a.model)
     paths = load_partition_manifest(a.split_manifest)
@@ -93,6 +94,7 @@ def main():
     # Same cached input feed as the M15 partition; no network or MT5 orders.
     minutes = load_cached_minutes(start-pd.Timedelta(days=10), end)
     m1 = minute_features(minutes)
+    motion_history = MotionHistory(minutes, start, end, model) if "boss5" in variants else None
     data = pd.concat([research, selected], ignore_index=True)
     config = ReplayConfig(start_index=len(research)+a.start_index, bars=a.bars,
                           max_calls=max_calls, units=10000, initial_cash=100000,
@@ -110,19 +112,23 @@ def main():
     summary = {}
     for variant in variants:
         audits = []
-        prompt = common + ("\n"+BOSS_PROMPT+"\n"+REVIEW_PROMPT if variant in ("boss", "boss3", "boss4") else "")
-        if variant in ("boss3", "boss4"):
+        prompt = common + ("\n"+BOSS_PROMPT+"\n"+REVIEW_PROMPT if variant in ("boss", "boss3", "boss4", "boss5") else "")
+        if variant in ("boss3", "boss4", "boss5"):
             prompt = PHYSICS_FIRST_PROMPT + "\n" + prompt
-        if variant == "boss4":
+        if variant in ("boss4", "boss5"):
             prompt += "\n" + SUSTAINED_MOTION_PROMPT
+        if variant == "boss5":
+            prompt = remove_profit_pressure(prompt) + "\n" + MOTION_HISTORY_PROMPT
         def decide(packet):
             packet = compact_packet(packet)
             physics = None
-            if variant in ("boss", "boss3", "boss4"):
+            if variant in ("boss", "boss3", "boss4", "boss5"):
                 physics = causal_observation(m1, packet["known_at"], model)
                 packet["boss_physics"] = physics
-            if variant in ("boss3", "boss4"):
+            if variant in ("boss3", "boss4", "boss5"):
                 packet = physics_first_packet(packet, audits)
+            if variant == "boss5":
+                packet = {"motion_history": motion_history.packet(packet["known_at"], physics, packet.get("position")), **packet}
             if llm:
                 result = generate_json_with_usage(prompt, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
                 raw, usage = result.payload, result.usage
@@ -132,9 +138,11 @@ def main():
             if physics is not None:
                 audit["physics"] = physics
                 audit["boss_review"] = physics_review(raw.get("boss_review"), physics)
-            if variant in ("boss3", "boss4"):
+            if variant in ("boss3", "boss4", "boss5"):
                 audit["physics_first_review"] = physics_first_review(raw.get("physics_first_review"))
                 audit["physics_comparison"] = packet["physics_comparison"]
+            if variant == "boss5":
+                audit["motion_history"] = packet["motion_history"]
             audits.append(audit)
             print("DECISION", variant, packet["known_at"], raw.get("action"),
                   physics.get("activity_status") if physics else "", flush=True)
@@ -145,11 +153,13 @@ def main():
                       selection_sha256=file_sha256(paths["selection_candles"]),
                       start_index=a.start_index, external_experience_bank=False,
                       retrospective=True, execution_interval_minutes=15)
-        if variant in ("boss3", "boss4"):
+        if variant in ("boss3", "boss4", "boss5"):
             import hashlib
             result.update(physics_first_version="v1", prompt_sha256=hashlib.sha256(prompt.encode("utf-8")).hexdigest())
-            if variant == "boss4":
+            if variant in ("boss4", "boss5"):
                 result["sustained_motion_version"] = "v1"
+            if variant == "boss5":
+                result["motion_history_version"] = MOTION_HISTORY_VERSION
         (out/(variant+".json")).write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
         summary[variant] = {"metrics":result["metrics"], "calls":result["calls"],
                             "stopped":result["stopped"], "processed_through_bar":result["processed_through_bar"],

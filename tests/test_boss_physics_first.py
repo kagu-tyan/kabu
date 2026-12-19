@@ -35,6 +35,8 @@ class PhysicsFirst(unittest.TestCase):
         self.check_pair("physics-compare", ("boss", "boss3"))
         self.check_pair("duration-compare", ("boss3", "boss4"))
         self.check_pair("boss4", ("boss4",))
+        self.check_pair("motion-compare", ("boss4", "boss5"))
+        self.check_pair("boss5", ("boss5",))
 
     def check_pair(self, choice, variants):
         data = candles()
@@ -57,6 +59,7 @@ class PhysicsFirst(unittest.TestCase):
                  patch.object(cli,"load_partition_manifest",return_value={"research_candles":"r","selection_candles":"s"}), \
                  patch.object(cli.pd,"read_parquet",side_effect=[data.iloc[:550],data.iloc[550:]]), \
                  patch.object(cli,"load_cached_minutes"),patch.object(cli,"minute_features"), \
+                 patch.object(cli,"MotionHistory",return_value=SimpleNamespace(packet=lambda at,physics,pos: {"known_at":at,"status":"available"})), \
                  patch.object(cli,"causal_observation",return_value={"activity_status":"available","Eff":.2}), \
                  patch.object(cli,"file_sha256",return_value="hash"),patch.object(cli,"replay",side_effect=fake_replay), \
                  patch.object(cli.LLMConfig,"from_env",return_value=cli.LLMConfig(api_key="fake", model="gpt-6-luna")), \
@@ -68,19 +71,26 @@ class PhysicsFirst(unittest.TestCase):
             for i, variant in enumerate(variants):
                 prompt, packet = requests[2*i]
                 expected = legacy_prompt
-                if variant in ("boss3", "boss4"):
+                if variant in ("boss3", "boss4", "boss5"):
                     expected = cli.PHYSICS_FIRST_PROMPT+"\n"+expected
                     self.assertIsNone(packet["physics_comparison"]["previous_decision"])
                     self.assertEqual(requests[2*i+1][1]["physics_comparison"]["previous_decision"]["Eff"],.2)
                 else:
                     self.assertNotIn("physics_comparison",packet)
-                if variant == "boss4":
+                if variant in ("boss4", "boss5"):
                     expected += "\n"+cli.SUSTAINED_MOTION_PROMPT
+                if variant == "boss5":
+                    expected = cli.remove_profit_pressure(expected)+"\n"+cli.MOTION_HISTORY_PROMPT
+                    self.assertEqual(packet["motion_history"]["known_at"],packet["known_at"])
+                else:
+                    self.assertNotIn("motion_history",packet)
                 self.assertEqual(prompt,expected)
                 result=json.loads(next(Path(d).rglob(variant+".json")).read_text(encoding="utf-8"))
                 self.assertEqual(len(result["audit"]),2)
-                self.assertEqual("physics_first_review" in result["audit"][0],variant in ("boss3", "boss4"))
-                self.assertEqual("sustained_motion_version" in result, variant=="boss4")
+                self.assertEqual("physics_first_review" in result["audit"][0],variant in ("boss3", "boss4", "boss5"))
+                self.assertEqual("sustained_motion_version" in result, variant in ("boss4", "boss5"))
+                self.assertEqual("motion_history" in result["audit"][0],variant=="boss5")
+                self.assertEqual("motion_history_version" in result,variant=="boss5")
 
 
 

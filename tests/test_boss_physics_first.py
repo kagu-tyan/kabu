@@ -32,6 +32,11 @@ class PhysicsFirst(unittest.TestCase):
         self.assertIsNone(physics_first_review({**complete,"alignment":"bad"})["alignment"])
 
     def test_variant_dispatch_one_request_per_decision_and_legacy_unchanged(self):
+        self.check_pair("physics-compare", ("boss", "boss3"))
+        self.check_pair("duration-compare", ("boss3", "boss4"))
+        self.check_pair("boss4", ("boss4",))
+
+    def check_pair(self, choice, variants):
         data = candles()
         requests = []
         configs = []
@@ -45,7 +50,7 @@ class PhysicsFirst(unittest.TestCase):
             return {"metrics":{},"calls":2,"stopped":False,"processed_through_bar":"end",
                     "journal":[],"decision_gate":{"budget_skipped_bars":0}}
         with tempfile.TemporaryDirectory() as d:
-            argv=["replay","--split-manifest","manifest.json","--model","model.json","--variant","physics-compare",
+            argv=["replay","--split-manifest","manifest.json","--model","model.json","--variant",choice,
                   "--max-calls","0","--start-index","1","--bars","5","--use-llm"]
             with patch.object(sys,"argv",argv), patch.object(cli,"ROOT",Path(d)), \
                  patch.object(cli,"load_model",return_value={"cutoff":"2022-01-01T00:00:00Z"}), \
@@ -57,18 +62,26 @@ class PhysicsFirst(unittest.TestCase):
                  patch.object(cli.LLMConfig,"from_env",return_value=cli.LLMConfig(api_key="fake", model="gpt-6-luna")), \
                  patch.object(cli,"generate_json_with_usage",side_effect=generate):
                 self.assertEqual(cli.main(),0)
-            self.assertEqual(len(requests),4)
-            self.assertEqual(configs[0],configs[1])
+            self.assertEqual(len(requests),2*len(variants))
+            self.assertTrue(all(c == configs[0] for c in configs))
             legacy_prompt = cli.SYSTEM_PROMPT+"\n"+cli.LEARNING_PROMPT+"\n"+cli.TIMING_PROMPT+"\n"+cli.BOSS_PROMPT+"\n"+cli.REVIEW_PROMPT
-            self.assertEqual(requests[0][0],legacy_prompt)
-            self.assertNotIn("physics_comparison",requests[0][1])
-            self.assertEqual(requests[2][0],cli.PHYSICS_FIRST_PROMPT+"\n"+legacy_prompt)
-            self.assertIsNone(requests[2][1]["physics_comparison"]["previous_decision"])
-            self.assertEqual(requests[3][1]["physics_comparison"]["previous_decision"]["Eff"],.2)
-            for variant in ("boss","boss3"):
+            for i, variant in enumerate(variants):
+                prompt, packet = requests[2*i]
+                expected = legacy_prompt
+                if variant in ("boss3", "boss4"):
+                    expected = cli.PHYSICS_FIRST_PROMPT+"\n"+expected
+                    self.assertIsNone(packet["physics_comparison"]["previous_decision"])
+                    self.assertEqual(requests[2*i+1][1]["physics_comparison"]["previous_decision"]["Eff"],.2)
+                else:
+                    self.assertNotIn("physics_comparison",packet)
+                if variant == "boss4":
+                    expected += "\n"+cli.SUSTAINED_MOTION_PROMPT
+                self.assertEqual(prompt,expected)
                 result=json.loads(next(Path(d).rglob(variant+".json")).read_text(encoding="utf-8"))
                 self.assertEqual(len(result["audit"]),2)
-                self.assertEqual("physics_first_review" in result["audit"][0],variant=="boss3")
+                self.assertEqual("physics_first_review" in result["audit"][0],variant in ("boss3", "boss4"))
+                self.assertEqual("sustained_motion_version" in result, variant=="boss4")
+
 
 
 if __name__=="__main__":

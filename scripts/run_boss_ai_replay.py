@@ -28,6 +28,15 @@ BOSS_PROMPT = "\n".join(line for line in PROMPT.splitlines()
 BOSS_PROMPT += "\n過去の研究は参考仮説にすぎない。方向予測の優位性は未確立。"
 
 
+# BOSS4 changes the decision hypothesis, not the trained model or execution.
+SUSTAINED_MOTION_PROMPT = """【BOSS4・運動の持続を読む実験】
+BOSS3の物理先行と既存JSONを維持する。目的は値動きの開始点や予測時刻を当てることではなく、現在の運動が取引費用と逆行リスクを上回るだけ持続する根拠があるかを評価し、その途中を捉えること。提供された物理モデルは利益や方向別の継続時間を保証・推定するモデルではない。
+物理観測を起点に、現在の方向性、相対的な活動性、効率、反転頻度、速度・加速度の変化を比較し、継続・減速・反転・往復・不明の競合仮説を立てる。異なる時間窓の指標や直近の価格構造を照合し、同じ価格変化から得た指標の一致を独立した証拠とみなさない。Reachは方向・持続時間の確率ではなく、ForecastTravelは累積移動距離の推定。
+新規取引では単なる直近の急伸・急落や高安値突破と、その後も方向運動が持続し得る根拠を区別する。物理との不一致は具体的に解消できるかを検討し、価格構造の言い換えや小さなストップだけで正当化しない。BUY・SELL・WAITを対等に評価し、根拠不足のWAITは失敗ではない。低Effや不一致だけで一律に禁止せず、現在の観測から持続仮説と反証条件を説明できる場合は自主的に判断する。
+保有時は当初の仮説、エントリー時・前回・現在の観測を比較し、一時的な揺れと運動の減速・失効を区別する。予測期間の終了や一時的な含み損だけを撤退理由にしない。持続が弱まる場合は決済も検討し、損失を放置したりストップを広げたりしない。既存の資金保護と約定規則、予測の採点期間を変更しない。
+physics_first_review.scenario に持続仮説・競合仮説・反証条件、decision_impact にコストと逆行リスクを踏まえた選択理由、position_comparison に持続状態の変化を簡潔に記録する。時間は再観察の仮説として扱い、未検証の持続確率や分数を捏造しない。既存の出力形式・文字数・資金管理を守る。"""
+
+
 def minute_features(minutes):
     # Input is timestamped at bar open; only completed bars are visible.
     z = minutes.sort_values("timestamp").copy()
@@ -56,7 +65,7 @@ def parse_args(argv=None):
     p.add_argument("--start-index", type=int, default=4000)
     p.add_argument("--bars", type=int, default=96)
     p.add_argument("--max-calls", type=int, default=12, help="Decision budget per variant; 0 disables it")
-    p.add_argument("--variant", choices=("both", "boss", "baseline", "boss3", "physics-compare"), default="both")
+    p.add_argument("--variant", choices=("both", "boss", "baseline", "boss3", "boss4", "physics-compare", "duration-compare"), default="both")
     p.add_argument("--llm-model", default="gpt-6-luna")
     p.add_argument("--use-llm", action="store_true", help="Explicitly permit paid calls")
     a = p.parse_args(argv)
@@ -67,7 +76,7 @@ def parse_args(argv=None):
 
 def main():
     a = parse_args()
-    variants = {"both": ("baseline", "boss"), "physics-compare": ("boss", "boss3")}.get(a.variant, (a.variant,))
+    variants = {"both": ("baseline", "boss"), "physics-compare": ("boss", "boss3"), "duration-compare": ("boss3", "boss4")}.get(a.variant, (a.variant,))
     max_calls = a.max_calls or None
     model = load_model(a.model)
     paths = load_partition_manifest(a.split_manifest)
@@ -101,16 +110,18 @@ def main():
     summary = {}
     for variant in variants:
         audits = []
-        prompt = common + ("\n"+BOSS_PROMPT+"\n"+REVIEW_PROMPT if variant in ("boss", "boss3") else "")
-        if variant == "boss3":
+        prompt = common + ("\n"+BOSS_PROMPT+"\n"+REVIEW_PROMPT if variant in ("boss", "boss3", "boss4") else "")
+        if variant in ("boss3", "boss4"):
             prompt = PHYSICS_FIRST_PROMPT + "\n" + prompt
+        if variant == "boss4":
+            prompt += "\n" + SUSTAINED_MOTION_PROMPT
         def decide(packet):
             packet = compact_packet(packet)
             physics = None
-            if variant in ("boss", "boss3"):
+            if variant in ("boss", "boss3", "boss4"):
                 physics = causal_observation(m1, packet["known_at"], model)
                 packet["boss_physics"] = physics
-            if variant == "boss3":
+            if variant in ("boss3", "boss4"):
                 packet = physics_first_packet(packet, audits)
             if llm:
                 result = generate_json_with_usage(prompt, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
@@ -121,7 +132,7 @@ def main():
             if physics is not None:
                 audit["physics"] = physics
                 audit["boss_review"] = physics_review(raw.get("boss_review"), physics)
-            if variant == "boss3":
+            if variant in ("boss3", "boss4"):
                 audit["physics_first_review"] = physics_first_review(raw.get("physics_first_review"))
                 audit["physics_comparison"] = packet["physics_comparison"]
             audits.append(audit)
@@ -134,9 +145,11 @@ def main():
                       selection_sha256=file_sha256(paths["selection_candles"]),
                       start_index=a.start_index, external_experience_bank=False,
                       retrospective=True, execution_interval_minutes=15)
-        if variant == "boss3":
+        if variant in ("boss3", "boss4"):
             import hashlib
             result.update(physics_first_version="v1", prompt_sha256=hashlib.sha256(prompt.encode("utf-8")).hexdigest())
+            if variant == "boss4":
+                result["sustained_motion_version"] = "v1"
         (out/(variant+".json")).write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
         summary[variant] = {"metrics":result["metrics"], "calls":result["calls"],
                             "stopped":result["stopped"], "processed_through_bar":result["processed_through_bar"],

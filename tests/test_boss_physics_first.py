@@ -38,6 +38,7 @@ class PhysicsFirst(unittest.TestCase):
         self.check_pair("motion-compare", ("boss4", "boss5"))
         self.check_pair("boss5", ("boss5",))
         self.check_pair("boss6", ("boss6",))
+        self.check_pair("boss7", ("boss7",))
 
     def check_pair(self, choice, variants):
         data = candles()
@@ -48,9 +49,9 @@ class PhysicsFirst(unittest.TestCase):
             return SimpleNamespace(payload={"action":"WAIT"},usage={"total_tokens":1})
         def fake_replay(data, decide, config, **kw):
             configs.append(config)
-            if choice == "boss6":
+            if choice in ("boss6", "boss7"):
                 self.assertFalse(config.dynamic_timing)
-                self.assertIsNotNone(kw.get("minute_attention"))
+                self.assertIsInstance(kw.get("minute_attention"), cli.StructureWake if choice == "boss7" else cli.PhysicsWake)
                 self.assertIsNotNone(kw.get("minute_candles"))
             for t in ("2025-03-12T00:00:00Z","2025-03-12T00:15:00Z"):
                 decide({"known_at":t,"position":None})
@@ -76,28 +77,28 @@ class PhysicsFirst(unittest.TestCase):
             for i, variant in enumerate(variants):
                 prompt, packet = requests[2*i]
                 expected = legacy_prompt
-                if variant in ("boss3", "boss4", "boss5", "boss6"):
+                if variant in ("boss3", "boss4", "boss5", "boss6", "boss7"):
                     expected = cli.PHYSICS_FIRST_PROMPT+"\n"+expected
                     self.assertIsNone(packet["physics_comparison"]["previous_decision"])
                     self.assertEqual(requests[2*i+1][1]["physics_comparison"]["previous_decision"]["Eff"],.2)
                 else:
                     self.assertNotIn("physics_comparison",packet)
-                if variant in ("boss4", "boss5", "boss6"):
+                if variant in ("boss4", "boss5", "boss6", "boss7"):
                     expected += "\n"+cli.SUSTAINED_MOTION_PROMPT
-                if variant in ("boss5", "boss6"):
+                if variant in ("boss5", "boss6", "boss7"):
                     expected = cli.remove_profit_pressure(expected)+"\n"+cli.MOTION_HISTORY_PROMPT
                     self.assertEqual(packet["motion_history"]["known_at"],packet["known_at"])
                 else:
                     self.assertNotIn("motion_history",packet)
-                if variant == "boss6":
+                if variant in ("boss6", "boss7"):
                     expected += "\n"+cli.WAKE_PROMPT
                 self.assertEqual(prompt,expected)
                 result=json.loads(next(Path(d).rglob(variant+".json")).read_text(encoding="utf-8"))
                 self.assertEqual(len(result["audit"]),2)
-                self.assertEqual("physics_first_review" in result["audit"][0],variant in ("boss3", "boss4", "boss5", "boss6"))
-                self.assertEqual("sustained_motion_version" in result, variant in ("boss4", "boss5", "boss6"))
-                self.assertEqual("motion_history" in result["audit"][0],variant in ("boss5", "boss6"))
-                self.assertEqual("motion_history_version" in result,variant in ("boss5", "boss6"))
+                self.assertEqual("physics_first_review" in result["audit"][0],variant in ("boss3", "boss4", "boss5", "boss6", "boss7"))
+                self.assertEqual("sustained_motion_version" in result, variant in ("boss4", "boss5", "boss6", "boss7"))
+                self.assertEqual("motion_history" in result["audit"][0],variant in ("boss5", "boss6", "boss7"))
+                self.assertEqual("motion_history_version" in result,variant in ("boss5", "boss6", "boss7"))
 
 
 

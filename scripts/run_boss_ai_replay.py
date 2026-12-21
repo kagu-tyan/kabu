@@ -69,11 +69,14 @@ def parse_args(argv=None):
     p.add_argument("--bars", type=int, default=96)
     p.add_argument("--max-calls", type=int, default=12, help="Decision budget per variant; 0 disables it")
     p.add_argument("--variant", choices=("both", "boss", "baseline", "boss3", "boss4", "boss5", "boss6", "boss7", "physics-compare", "duration-compare", "motion-compare"), default="both")
+    p.add_argument("--equity-floor-yen", type=float, default=None, help="BOSS7 offline only; fixed equity stop instead of peak-relative drawdown")
     p.add_argument("--llm-model", default="gpt-6-luna")
     p.add_argument("--use-llm", action="store_true", help="Explicitly permit paid calls")
     a = p.parse_args(argv)
     if not 0 <= a.max_calls <= 100 or not 1 <= a.bars <= 2000:
         p.error("Require 0..100 calls (0 = unlimited), 1..2000 bars")
+    if a.equity_floor_yen is not None and (a.variant != "boss7" or not 0 < a.equity_floor_yen < 100000):
+        p.error("Fixed equity floor requires boss7 and a value between 0 and 100000")
     return a
 
 
@@ -100,7 +103,7 @@ def main():
     data = pd.concat([research, selected], ignore_index=True)
     config = ReplayConfig(start_index=len(research)+a.start_index, bars=a.bars,
                           max_calls=max_calls, units=10000, initial_cash=100000,
-                          max_risk_pips=100, max_drawdown_yen=10000,
+                          max_risk_pips=100, max_drawdown_yen=10000, equity_floor_yen=a.equity_floor_yen,
                           forecast_horizon=8, dynamic_timing=True,
                           wait_learning=True, post_exit_learning=True)
     from dataclasses import replace
@@ -111,6 +114,8 @@ def main():
     print("RANGE", start, end, "MODE", "LLM" if llm else "SMOKE",
           "VARIANTS", ",".join(variants), "MAX_CALLS_TOTAL",
           "UNLIMITED" if max_calls is None else max_calls*len(variants), flush=True)
+    if a.equity_floor_yen is not None:
+        print("PROTECTION", "FIXED_EQUITY_FLOOR_YEN", a.equity_floor_yen, flush=True)
     summary = {}
     for variant in variants:
         audits = []
@@ -185,6 +190,8 @@ def main():
                             "physics_available":sum(e.get("physics",{}).get("activity_status")=="available" for e in audits)}
         if variant in ("boss6", "boss7"):
             summary[variant]["wake_counts"] = result["wake_counts"]
+        if a.equity_floor_yen is not None:
+            summary[variant]["equity_floor_yen"] = a.equity_floor_yen
         print("RESULT",variant,json.dumps(summary[variant]),flush=True)
     (out/"summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False),encoding="utf-8")
     print("SAVED",out,flush=True)

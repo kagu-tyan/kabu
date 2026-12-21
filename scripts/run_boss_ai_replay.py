@@ -16,6 +16,7 @@ from fxai.research.boss_physics_first import PHYSICS_FIRST_PROMPT, physics_first
 from boss_motion_context import MotionHistory, MOTION_HISTORY_PROMPT, VERSION as MOTION_HISTORY_VERSION, remove_profit_pressure
 from boss_physics_wake import PhysicsWake, WAKE_PROMPT, VERSION as WAKE_VERSION
 from boss_structure_wake import StructureWake, VERSION as STRUCTURE_WAKE_VERSION
+from boss_regime_context import regime_context, REGIME_PROMPT, VERSION as REGIME_VERSION
 from fxai.research.partitions import load_partition_manifest, file_sha256
 from fxai.research.minute_monitor import load_cached_minutes
 from fxai.research.llm import LLMConfig, generate_json_with_usage
@@ -68,15 +69,15 @@ def parse_args(argv=None):
     p.add_argument("--start-index", type=int, default=4000)
     p.add_argument("--bars", type=int, default=96)
     p.add_argument("--max-calls", type=int, default=12, help="Decision budget per variant; 0 disables it")
-    p.add_argument("--variant", choices=("both", "boss", "baseline", "boss3", "boss4", "boss5", "boss6", "boss7", "physics-compare", "duration-compare", "motion-compare"), default="both")
-    p.add_argument("--equity-floor-yen", type=float, default=None, help="BOSS7 offline only; fixed equity stop instead of peak-relative drawdown")
+    p.add_argument("--variant", choices=("both", "boss", "baseline", "boss3", "boss4", "boss5", "boss6", "boss7", "boss8", "physics-compare", "duration-compare", "motion-compare"), default="both")
+    p.add_argument("--equity-floor-yen", type=float, default=None, help="BOSS7/8 offline only; fixed equity stop instead of peak-relative drawdown")
     p.add_argument("--llm-model", default="gpt-6-luna")
     p.add_argument("--use-llm", action="store_true", help="Explicitly permit paid calls")
     a = p.parse_args(argv)
     if not 0 <= a.max_calls <= 100 or not 1 <= a.bars <= 2000:
         p.error("Require 0..100 calls (0 = unlimited), 1..2000 bars")
-    if a.equity_floor_yen is not None and (a.variant != "boss7" or not 0 < a.equity_floor_yen < 100000):
-        p.error("Fixed equity floor requires boss7 and a value between 0 and 100000")
+    if a.equity_floor_yen is not None and (a.variant not in ("boss7", "boss8") or not 0 < a.equity_floor_yen < 100000):
+        p.error("Fixed equity floor requires boss7 or boss8 and a value between 0 and 100000")
     return a
 
 
@@ -99,7 +100,7 @@ def main():
     # Same cached input feed as the M15 partition; no network or MT5 orders.
     minutes = load_cached_minutes(start-pd.Timedelta(days=10), end)
     m1 = minute_features(minutes)
-    motion_history = MotionHistory(minutes, start, end, model) if any(v in ("boss5", "boss6", "boss7") for v in variants) else None
+    motion_history = MotionHistory(minutes, start, end, model) if any(v in ("boss5", "boss6", "boss7", "boss8") for v in variants) else None
     data = pd.concat([research, selected], ignore_index=True)
     config = ReplayConfig(start_index=len(research)+a.start_index, bars=a.bars,
                           max_calls=max_calls, units=10000, initial_cash=100000,
@@ -119,25 +120,29 @@ def main():
     summary = {}
     for variant in variants:
         audits = []
-        prompt = common + ("\n"+BOSS_PROMPT+"\n"+REVIEW_PROMPT if variant in ("boss", "boss3", "boss4", "boss5", "boss6", "boss7") else "")
-        if variant in ("boss3", "boss4", "boss5", "boss6", "boss7"):
+        prompt = common + ("\n"+BOSS_PROMPT+"\n"+REVIEW_PROMPT if variant in ("boss", "boss3", "boss4", "boss5", "boss6", "boss7", "boss8") else "")
+        if variant in ("boss3", "boss4", "boss5", "boss6", "boss7", "boss8"):
             prompt = PHYSICS_FIRST_PROMPT + "\n" + prompt
-        if variant in ("boss4", "boss5", "boss6", "boss7"):
+        if variant in ("boss4", "boss5", "boss6", "boss7", "boss8"):
             prompt += "\n" + SUSTAINED_MOTION_PROMPT
-        if variant in ("boss5", "boss6", "boss7"):
+        if variant in ("boss5", "boss6", "boss7", "boss8"):
             prompt = remove_profit_pressure(prompt) + "\n" + MOTION_HISTORY_PROMPT
-        if variant in ("boss6", "boss7"):
+        if variant in ("boss6", "boss7", "boss8"):
             prompt += "\n" + WAKE_PROMPT
+        if variant == "boss8":
+            prompt += "\n" + REGIME_PROMPT
         def decide(packet):
             packet = compact_packet(packet)
             physics = None
-            if variant in ("boss", "boss3", "boss4", "boss5", "boss6", "boss7"):
+            if variant in ("boss", "boss3", "boss4", "boss5", "boss6", "boss7", "boss8"):
                 physics = causal_observation(m1, packet["known_at"], model)
                 packet["boss_physics"] = physics
-            if variant in ("boss3", "boss4", "boss5", "boss6", "boss7"):
+            if variant in ("boss3", "boss4", "boss5", "boss6", "boss7", "boss8"):
                 packet = physics_first_packet(packet, audits)
-            if variant in ("boss5", "boss6", "boss7"):
+            if variant in ("boss5", "boss6", "boss7", "boss8"):
                 packet = {"motion_history": motion_history.packet(packet["known_at"], physics, packet.get("position")), **packet}
+            if variant == "boss8":
+                packet = {"regime_context": regime_context(motion_history.t, motion_history.c, packet["known_at"]), **packet}
             if llm:
                 result = generate_json_with_usage(prompt, json.dumps(packet, ensure_ascii=False, allow_nan=False), llm)
                 raw, usage = result.payload, result.usage
@@ -147,20 +152,22 @@ def main():
             if physics is not None:
                 audit["physics"] = physics
                 audit["boss_review"] = physics_review(raw.get("boss_review"), physics)
-            if variant in ("boss3", "boss4", "boss5", "boss6", "boss7"):
+            if variant in ("boss3", "boss4", "boss5", "boss6", "boss7", "boss8"):
                 audit["physics_first_review"] = physics_first_review(raw.get("physics_first_review"))
                 audit["physics_comparison"] = packet["physics_comparison"]
-            if variant in ("boss5", "boss6", "boss7"):
+            if variant in ("boss5", "boss6", "boss7", "boss8"):
                 audit["motion_history"] = packet["motion_history"]
-            if variant in ("boss6", "boss7"):
+            if variant in ("boss6", "boss7", "boss8"):
                 audit["wake_reasons"] = packet.get("market_notification", [])
+            if variant == "boss8":
+                audit["regime_context"] = packet["regime_context"]
             audits.append(audit)
             print("DECISION", variant, packet["known_at"], raw.get("action"),
                   physics.get("activity_status") if physics else "",
-                  *([",".join(e["event"] for e in audit["wake_reasons"])] if variant in ("boss6", "boss7") else []), flush=True)
+                  *([",".join(e["event"] for e in audit["wake_reasons"])] if variant in ("boss6", "boss7", "boss8") else []), flush=True)
             return raw
-        if variant in ("boss6", "boss7"):
-            wake_class = StructureWake if variant == "boss7" else PhysicsWake
+        if variant in ("boss6", "boss7", "boss8"):
+            wake_class = StructureWake if variant in ("boss7", "boss8") else PhysicsWake
             wake = wake_class(motion_history, lambda at: causal_observation(m1, at, model))
             result = replay(data, decide, replace(config, dynamic_timing=False),
                             experience_memories=[], minute_candles=minutes, minute_attention=wake)
@@ -170,25 +177,27 @@ def main():
                       model_sha256=file_sha256(a.model), audit=audits,
                       selection_sha256=file_sha256(paths["selection_candles"]),
                       start_index=a.start_index, external_experience_bank=False,
-                      retrospective=True, execution_interval_minutes=1 if variant in ("boss6", "boss7") else 15)
-        if variant in ("boss3", "boss4", "boss5", "boss6", "boss7"):
+                      retrospective=True, execution_interval_minutes=1 if variant in ("boss6", "boss7", "boss8") else 15)
+        if variant in ("boss3", "boss4", "boss5", "boss6", "boss7", "boss8"):
             import hashlib
             result.update(physics_first_version="v1", prompt_sha256=hashlib.sha256(prompt.encode("utf-8")).hexdigest())
-            if variant in ("boss4", "boss5", "boss6", "boss7"):
+            if variant in ("boss4", "boss5", "boss6", "boss7", "boss8"):
                 result["sustained_motion_version"] = "v1"
-            if variant in ("boss5", "boss6", "boss7"):
+            if variant in ("boss5", "boss6", "boss7", "boss8"):
                 result["motion_history_version"] = MOTION_HISTORY_VERSION
-        if variant in ("boss6", "boss7"):
+        if variant in ("boss6", "boss7", "boss8"):
             from collections import Counter
-            result["physics_wake_version"] = STRUCTURE_WAKE_VERSION if variant == "boss7" else WAKE_VERSION
+            result["physics_wake_version"] = STRUCTURE_WAKE_VERSION if variant in ("boss7", "boss8") else WAKE_VERSION
             result["wake_counts"] = dict(Counter(e["event"] for audit in audits for e in audit["wake_reasons"]))
+        if variant == "boss8":
+            result["regime_context_version"] = REGIME_VERSION
         (out/(variant+".json")).write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
         summary[variant] = {"metrics":result["metrics"], "calls":result["calls"],
                             "stopped":result["stopped"], "processed_through_bar":result["processed_through_bar"],
                             "max_calls":max_calls, "budget_skipped_bars":result["decision_gate"]["budget_skipped_bars"],
                             "decision_errors":sum(e["event"]=="decision_error" for e in result["journal"]),
                             "physics_available":sum(e.get("physics",{}).get("activity_status")=="available" for e in audits)}
-        if variant in ("boss6", "boss7"):
+        if variant in ("boss6", "boss7", "boss8"):
             summary[variant]["wake_counts"] = result["wake_counts"]
         if a.equity_floor_yen is not None:
             summary[variant]["equity_floor_yen"] = a.equity_floor_yen

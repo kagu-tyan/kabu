@@ -66,6 +66,7 @@ class ReplayConfig:
     winning_playbook_only: bool = False
     parent_context_guard: bool = False
     terminal_decision: bool = False
+    equity_floor_yen: float | None = None  # Optional fixed floor instead of peak drawdown.
 
     def validate(self):
         if type(self.terminal_decision) is not bool:
@@ -98,6 +99,12 @@ class ReplayConfig:
                      "max_entry_gap_pips", "max_drawdown_yen"):
             if not math.isfinite(getattr(self, name)) or getattr(self, name) <= 0:
                 raise ValueError(f"Invalid {name}")
+        if self.equity_floor_yen is not None and (
+                isinstance(self.equity_floor_yen, bool)
+                or not isinstance(self.equity_floor_yen, (int, float))
+                or not math.isfinite(self.equity_floor_yen)
+                or not 0 < self.equity_floor_yen < self.initial_cash):
+            raise ValueError("Equity floor must be positive and below initial cash")
         if not math.isfinite(self.slippage_pips) or not 0 <= self.slippage_pips < self.max_risk_pips:
             raise ValueError("Invalid slippage")
         if self.max_risk_pips < max(1.0, self.slippage_pips + 0.1):
@@ -1041,7 +1048,9 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                 if contiguous and spread <= config.max_spread_pips and gap <= config.max_entry_gap_pips:
                     entry = float(row["open_ask"] if side == 1 else row["open_bid"]) + side * slip
                     risk = pending["plan"]["risk_pips"]
-                    if spread + 2*config.slippage_pips < risk and risk * PIP * config.units <= config.max_drawdown_yen - (peak-cash):
+                    remaining_risk = (cash-config.equity_floor_yen if config.equity_floor_yen is not None
+                                      else config.max_drawdown_yen - (peak-cash))
+                    if spread + 2*config.slippage_pips < risk and risk * PIP * config.units <= remaining_risk:
                         stop = entry - side * (risk*PIP - slip)
                         pos = {"side": side, "entry_index": i, "entry_bar": bar,
                                "entry_price": entry, "initial_stop": stop, "stop": stop,
@@ -1051,7 +1060,12 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
                                "stop_history": [{"effective_at": bar, "stop": stop, "source": "initial"}]}
                         journal.append({"bar": bar, "event": "entry", "side": side, "entry_price": entry, "stop": stop})
                     else:
-                        journal.append({"bar": bar, "event": "entry_rejected", "reason": "risk_budget_or_spread"})
+                        rejection = {"bar": bar, "event": "entry_rejected", "reason": "risk_budget_or_spread"}
+                        if config.equity_floor_yen is not None:
+                            rejection.update(equity_floor_yen=config.equity_floor_yen,
+                                             remaining_risk_yen=remaining_risk,
+                                             requested_risk_yen=risk*PIP*config.units)
+                        journal.append(rejection)
                 else:
                     journal.append({"bar": bar, "event": "entry_rejected", "reason": "gap_or_spread"})
             elif pos and action == "HOLD" and pending.get("protective_price") is not None:
@@ -1080,11 +1094,15 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             pos["worst_close_pips"] = min(pos["worst_close_pips"], pips)
             mark += unrealized
         peak = max(peak, mark)
-        if peak-mark >= config.max_drawdown_yen:
+        floor_reached = config.equity_floor_yen is not None and mark <= config.equity_floor_yen + 1e-8
+        if floor_reached or (config.equity_floor_yen is None and peak-mark >= config.max_drawdown_yen):
             stopped = True
+            if floor_reached:
+                journal.append({"bar": bar, "event": "equity_floor_reached",
+                                "equity_yen": mark, "equity_floor_yen": config.equity_floor_yen})
         if pos and (stopped or i == end or i-pos["entry_index"]+1 >= config.max_hold_bars*scale):
             # Predetermined time/session limits use a completed-bar exit proxy.
-            reason = "drawdown_limit" if stopped else "replay_end" if i == end else "max_hold"
+            reason = ("equity_floor" if floor_reached else "drawdown_limit") if stopped else "replay_end" if i == end else "max_hold"
             close_trade(i, price(row, pos["side"], "close"), reason)
             mark = cash
         equity.append({"known_at": known_at, "equity_yen": mark})

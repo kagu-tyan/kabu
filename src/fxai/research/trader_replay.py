@@ -68,7 +68,15 @@ class ReplayConfig:
     terminal_decision: bool = False
     equity_floor_yen: float | None = None  # Optional fixed floor instead of peak drawdown.
 
+    breakeven_trigger_pips: float | None = None  # Opt-in replay-only tightening.
+
     def validate(self):
+        if self.breakeven_trigger_pips is not None and (
+                isinstance(self.breakeven_trigger_pips, bool)
+                or not isinstance(self.breakeven_trigger_pips, (int, float))
+                or not math.isfinite(self.breakeven_trigger_pips)
+                or self.breakeven_trigger_pips <= 0):
+            raise ValueError("Breakeven trigger must be positive and finite")
         if type(self.terminal_decision) is not bool:
             raise ValueError("Invalid terminal decision flag")
         if type(self.parent_context_guard) is not bool:
@@ -1105,6 +1113,25 @@ def replay(candles, decide: Callable[[dict], dict], config=None, *, reflect: Cal
             reason = ("equity_floor" if floor_reached else "drawdown_limit") if stopped else "replay_end" if i == end else "max_hold"
             close_trade(i, price(row, pos["side"], "close"), reason)
             mark = cash
+        # Use the completed candle's executable-side extreme, net of exit
+        # slippage. The OLD stop has priority if both levels were touched.
+        # Activate only for the NEXT candle; intrabar order is unknowable.
+        if pos and config.breakeven_trigger_pips is not None:
+            side = pos["side"]
+            entry = pos["entry_price"]
+            favorable = float(row["high_bid" if side == 1 else "low_ask"])
+            favorable_pips = (side * (favorable-entry)-slip)/PIP
+            if (favorable_pips + 1e-9 >= config.breakeven_trigger_pips
+                    and side*(entry-pos["stop"]) > 0):
+                previous_stop = pos["stop"]
+                pos["stop"] = entry
+                pos["stop_history"].append({"effective_at": known_at, "stop": entry,
+                                            "source": "breakeven_trigger"})
+                journal.append({"event": "breakeven_stop", "known_at": known_at,
+                                "entry_index": pos["entry_index"], "side": side,
+                                "previous_stop": previous_stop, "stop": entry,
+                                "trigger_pips": config.breakeven_trigger_pips,
+                                "observed_favorable_pips": favorable_pips})
         equity.append({"known_at": known_at, "equity_yen": mark})
         experience.advance(int(mapping[i]))
         for f in forecasts:
